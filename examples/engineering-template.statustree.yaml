@@ -1,0 +1,102 @@
+version: 1
+revision: 2
+project:
+  id: engineering-demo
+  name: 软件工程多线并行进度示例（Engineering Template）
+  description: 适用于全栈/系统研发团队，直观呈现架构设计、后端引擎、前端界面与发布测试之间的依赖与当前卡点。
+  root_dir: .
+  default_track: backend
+  updated_at: "2026-11-28T12:00:00+08:00"
+
+tracks:
+  - id: architecture
+    name: 架构与接口规范
+    color: "#6366F1"
+    order: 0
+  - id: backend
+    name: 后端 / 核心服务
+    color: "#0EA5E9"
+    order: 1
+  - id: frontend
+    name: 前端 / 可视化
+    color: "#10B981"
+    order: 2
+  - id: qa-release
+    name: 测试与发布
+    color: "#A855F7"
+    order: 3
+
+nodes:
+  - id: api-contract
+    track: architecture
+    title: OpenAPI 契约与数据模型定稿
+    kind: milestone
+    status: completed
+    owner: tech-lead
+    summary: 锁定 REST/SSE 接口协议与 Schema 校验规则。
+    order: 0
+    updated_at: "2026-11-25T10:00:00+08:00"
+
+  - id: storage-layer
+    track: backend
+    title: 持久化与并发原子写入层
+    kind: task
+    status: completed
+    owner: backend-agent
+    summary: 完成原子写入与增量 revision 冲突检测，单测覆盖率 94%。
+    metrics:
+      coverage: "94%"
+    depends_on: api-contract
+    order: 0
+    updated_at: "2026-11-26T14:00:00+08:00"
+
+  - id: auth-middleware
+    track: backend
+    title: 鉴权与多租户权限拦截
+    kind: task
+    status: in_progress
+    progress: 65
+    active_focus: true
+    owner: backend-agent
+    summary: JWT 验签与 RBAC 角色守卫已通，正在补齐审计日志单测。
+    next_action: 补全跨租户越权拒绝测试用例并提交 PR。
+    depends_on: storage-layer
+    order: 1
+    updated_at: "2026-11-28T10:00:00+08:00"
+
+  - id: ui-workbench
+    track: frontend
+    title: 核心交互工作台开发
+    kind: task
+    status: waiting_review
+    owner: designer
+    summary: 已完成深浅色主题与响应式布局，待设计走查确认细节。
+    human_note: 设计走查通过后再合并至 main 分支。
+    depends_on: api-contract
+    order: 0
+    updated_at: "2026-11-27T18:00:00+08:00"
+
+  - id: e2e-suite
+    track: qa-release
+    title: 端到端集成测试与压测
+    kind: experiment
+    status: planned
+    priority: high
+    owner: qa-agent
+    next_action: 前后端合流后跑通 Playwright E2E 与 p99 延迟基线。
+    depends_on:
+      - auth-middleware
+      - ui-workbench
+    order: 0
+    updated_at: "2026-11-28T10:00:00+08:00"
+
+  - id: prod-release
+    track: qa-release
+    title: v1.0 灰度上线与监控告警
+    kind: milestone
+    status: planned
+    priority: critical
+    owner: devops
+    depends_on: e2e-suite
+    order: 1
+    updated_at: "2026-11-28T10:00:00+08:00"

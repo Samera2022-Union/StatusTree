@@ -1,0 +1,204 @@
+version: 1
+revision: 4
+project:
+  id: research-demo
+  name: 多线并行科研项目示例（Research Template）
+  description: >
+    通用科研多线并行进度模板：展示主线大模型评测、本地诊断与功效分析、
+    可控小模型沙盒验证，以及论文汇总与派生课题的因果拓扑关系。
+  root_dir: .
+  default_track: diagnostics
+  updated_at: "2026-11-28T12:00:00+08:00"
+
+tracks:
+  - id: mainline
+    name: 主线集群实验
+    color: "#6366F1"
+    order: 0
+  - id: diagnostics
+    name: 诊断与辅助任务线
+    color: "#0EA5E9"
+    order: 1
+  - id: sandbox
+    name: 轻量沙盒机理验证
+    color: "#10B981"
+    order: 2
+  - id: paper
+    name: 论文汇总与派生方向
+    color: "#A855F7"
+    order: 3
+
+nodes:
+  - id: literature-protocol
+    track: mainline
+    title: 文献调研与预注册协议锁定
+    kind: milestone
+    status: completed
+    owner: researcher
+    summary: 锁定核心假设、强基线、统计判据与独立封存测试集规则。
+    order: 0
+    updated_at: "2026-11-20T10:00:00+08:00"
+
+  - id: baseline-benchmark
+    track: mainline
+    title: 底座模型零样本基线评测
+    kind: experiment
+    status: completed
+    owner: cluster
+    summary: 底座在主任务上未呈现显著响应（斜率 -0.02），定位出核心失效现象。
+    metrics:
+      slope: "-0.02"
+      valid_rate: "75%"
+    depends_on: literature-protocol
+    order: 1
+    updated_at: "2026-11-22T15:00:00+08:00"
+
+  - id: mainline-v1-pilot
+    track: mainline
+    title: 主线反事实评测（第 0 步停点）
+    kind: experiment
+    status: stopped
+    priority: critical
+    owner: cluster
+    summary: 试运行触发异常输出，暂停大规模集群采样并拆出本地诊断分支。
+    stop_reason: 试运行输出存在明显先验漂移，需先完成样本量功效分析与刺激变体对照再放量。
+    depends_on: baseline-benchmark
+    order: 2
+    updated_at: "2026-11-24T18:00:00+08:00"
+
+  - id: env-consistency
+    track: diagnostics
+    title: 本地复现环境与一致性自检
+    kind: milestone
+    status: completed
+    owner: local-agent
+    summary: 本地渲染、测量与统计脚本与集群参考数据逐帧一致，全部通过容差门。
+    metrics:
+      max_diff: "<1e-4"
+    depends_on:
+      node: mainline-v1-pilot
+      accept: settled
+    order: 0
+    updated_at: "2026-11-25T12:00:00+08:00"
+
+  - id: power-analysis
+    track: diagnostics
+    title: 统计功效与种子数分析（停点）
+    kind: experiment
+    status: stopped
+    priority: high
+    owner: local-agent
+    summary: 蒙特卡洛模拟显示 n=2 种子聚类 Bootstrap 假阳性率高达 25%，建议增至 n=6。
+    stop_reason: 禁止按原定 n=2 种子启动集群批跑，需导师拍板改为 n=6 或固定效应 OLS。
+    metrics:
+      n2_fpr: "25.3%"
+      recommended_n: 6
+    depends_on: env-consistency
+    order: 1
+    updated_at: "2026-11-26T10:00:00+08:00"
+
+  - id: variant-design-review
+    track: diagnostics
+    title: 对照变体方案与数学推导
+    kind: decision
+    status: waiting_review
+    priority: high
+    owner: advisor
+    active_focus: true
+    summary: 已完成 3 组对照变体运动学推导与示意图，等待导师审阅确认后批量渲染。
+    next_action: 收到导师批复后，启动变体刺激批量生成。
+    human_note: 请 AI Agent 在导师确认参数前不要提前批量渲染变体数据集。
+    depends_on: env-consistency
+    order: 2
+    updated_at: "2026-11-27T16:00:00+08:00"
+
+  - id: variant-render
+    track: diagnostics
+    title: 对照变体数据集生成与自检
+    kind: task
+    status: planned
+    owner: local-agent
+    next_action: 方案获批后生成全部变体样本并跑测量自检。
+    depends_on: variant-design-review
+    order: 3
+    updated_at: "2026-11-27T16:00:00+08:00"
+
+  - id: toy-mechanism-v1
+    track: sandbox
+    title: 沙盒实验 1：可控机制验证与探针诊断
+    kind: experiment
+    status: completed
+    owner: local-agent
+    summary: 沙盒复现了主线失效机制，同时揭露编码器跨帧泄露通道与线性探针假阳性。
+    metrics:
+      MAE: 0.011
+      leakage_R2: 0.996
+    depends_on: env-consistency
+    relations:
+      - to: mainline-v1-pilot
+        type: informs
+        label: 探针避坑建议
+    order: 0
+    updated_at: "2026-11-27T20:00:00+08:00"
+
+  - id: toy-unified-v2
+    track: sandbox
+    title: 沙盒实验 2：改进架构全统一确认
+    kind: milestone
+    status: completed
+    priority: critical
+    owner: local-agent
+    summary: 改进架构在 4 类未见任务上全面胜出强基线，且推理延迟控制在 1.03× 门内。
+    metrics:
+      valid_rate: "99.6%"
+      latency: "1.03x"
+    depends_on: toy-mechanism-v1
+    relations:
+      - to: spinoff-followup
+        type: spawns
+        label: 派生新课题
+    order: 1
+    updated_at: "2026-11-28T11:00:00+08:00"
+
+  - id: mainline-v2-confirm
+    track: mainline
+    title: 主线集群正式复测与因果干预
+    kind: milestone
+    status: planned
+    priority: critical
+    owner: cluster
+    next_action: 汇合新种子方案、变体数据集与探针补丁后在集群启动正式实验。
+    depends_on:
+      and:
+        - node: power-analysis
+          accept: settled
+        - toy-mechanism-v1
+        - variant-render
+    order: 3
+    updated_at: "2026-11-28T11:30:00+08:00"
+
+  - id: paper-submission
+    track: paper
+    title: 论文初稿整合与图表排版
+    kind: milestone
+    status: planned
+    owner: researcher
+    next_action: 汇总主线集群实测与沙盒机理消融表，完成初稿与附录。
+    depends_on:
+      - mainline-v2-confirm
+      - toy-unified-v2
+    order: 0
+    updated_at: "2026-11-28T11:30:00+08:00"
+
+  - id: spinoff-followup
+    track: paper
+    title: 派生方向：跨任务增量泛化与组合
+    kind: idea
+    status: planned
+    priority: high
+    owner: researcher/agent
+    summary: 已基于沙盒实证完成立项构思，可独立并行启动最小可行性实验。
+    next_action: 设计 4×4 串行增量遗忘矩阵评测脚本。
+    depends_on: toy-unified-v2
+    order: 1
+    updated_at: "2026-11-28T12:00:00+08:00"

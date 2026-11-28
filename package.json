@@ -1,0 +1,84 @@
+{
+  "name": "statustree",
+  "version": "0.1.0",
+  "description": "Swimlane + orthogonal cable-routed progress topology graph for parallel research & engineering — visual for humans, native feedback loop for AI agents.",
+  "license": "MIT",
+  "homepage": "https://github.com/Samera2022-Union/StatusTree#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samera2022-Union/StatusTree.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Samera2022-Union/StatusTree/issues"
+  },
+  "keywords": [
+    "progress-graph",
+    "dag",
+    "topology",
+    "swimlane",
+    "research-workflow",
+    "ai-agent",
+    "mcp",
+    "cytoscape",
+    "visualization"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "type": "module",
+  "files": [
+    "bin/",
+    "dist/",
+    "docs/",
+    "examples/research-template.statustree.yaml",
+    "examples/engineering-template.statustree.yaml",
+    "skill/",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "statustree": "./bin/statustree.js",
+    "st": "./bin/statustree.js"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx src/cli/index.ts serve examples/research-template.statustree.yaml --port 4310",
+    "build:web": "vite build",
+    "build:cli": "tsup src/cli/index.ts src/mcp/server.ts src/core/index.ts --format esm --dts --out-dir dist/cli --target node20 --clean",
+    "build": "pnpm run build:web && pnpm run build:cli",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "st": "tsx src/cli/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "chokidar": "^4.0.3",
+    "commander": "^13.1.0",
+    "cytoscape": "^3.31.2",
+    "cytoscape-dagre": "^2.5.0",
+    "katex": "^0.19.1",
+    "lucide-react": "^0.511.0",
+    "marked": "^18.3.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "yaml": "^2.7.1",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/cytoscape": "^3.21.9",
+    "@types/katex": "^0.16.8",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "tsup": "^8.4.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}
