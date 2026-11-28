@@ -6,22 +6,23 @@
 
 import { normalizeDepExpr, purgeNodeRef } from "./deps.js";
 import { evaluateTree } from "./engine.js";
-import type {
-  ContentBinding,
-  ContentPresentation,
-  DepExpr,
-  DisplayMode,
-  MetricValue,
-  NodeKind,
-  NodeRelation,
-  NodeStatus,
-  Priority,
-  ProgressNode,
-  ReviewComment,
-  SplicePointConfig,
-  StatusTreeDoc,
-  StatusTreeSettings,
-  Track,
+import {
+  NODE_STATUSES,
+  type ContentBinding,
+  type ContentPresentation,
+  type DepExpr,
+  type DisplayMode,
+  type MetricValue,
+  type NodeKind,
+  type NodeRelation,
+  type NodeStatus,
+  type Priority,
+  type ProgressNode,
+  type ReviewComment,
+  type SplicePointConfig,
+  type StatusTreeDoc,
+  type StatusTreeSettings,
+  type Track,
 } from "./schema.js";
 
 export interface MutationSummary {
@@ -114,9 +115,16 @@ export function updateNode(
   if (patch.title !== undefined) node.title = patch.title;
   if (patch.kind !== undefined) node.kind = patch.kind;
   if (patch.status !== undefined) {
+    if (!NODE_STATUSES.includes(patch.status)) {
+      throw new Error(
+        `Invalid status "${String(patch.status)}". Valid statuses: ${NODE_STATUSES.join(", ")}`,
+      );
+    }
     node.status = patch.status;
     if (patch.status === "completed") {
       node.progress = 100;
+      node.active_focus = false;
+    } else if (patch.status === "suspended") {
       node.active_focus = false;
     } else if (patch.status === "planned" && patch.progress === undefined) {
       delete node.progress;
@@ -295,6 +303,11 @@ export function addNode(doc: StatusTreeDoc, input: AddNodeInput): MutationSummar
     // Auto-create track if missing? Better to fail clearly so agents stay explicit.
     throw new Error(
       `Track "${input.track}" does not exist. Available tracks: ${next.tracks.map((t) => t.id).join(", ")}`,
+    );
+  }
+  if (input.status !== undefined && !NODE_STATUSES.includes(input.status)) {
+    throw new Error(
+      `Invalid status "${String(input.status)}". Valid statuses: ${NODE_STATUSES.join(", ")}`,
     );
   }
   const now = nowIso();

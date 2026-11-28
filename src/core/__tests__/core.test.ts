@@ -80,6 +80,8 @@ describe("DepExpr algebra (migrated from saGraph)", () => {
     expect(evalExpr(settledExpr, { a: "stopped" })).toBe(true);
     expect(evalExpr(settledExpr, { a: "completed" })).toBe(true);
     expect(evalExpr(settledExpr, { a: "in_progress" })).toBe(false);
+    expect(evalExpr(settledExpr, { a: "suspended" })).toBe(false);
+    expect(evalExpr({ kind: "node", id: "a" }, { a: "suspended" })).toBe(false);
 
     const notExpr: DepExpr = { kind: "not", item: { kind: "node", id: "a" } };
     expect(evalExpr(notExpr, { a: "planned" })).toBe(true);
@@ -186,6 +188,103 @@ describe("DAG evaluation engine", () => {
     expect(ev.nodesById.p1!.depth).toBe(1);
     expect(ev.nodesById.p3!.depth).toBe(3);
     expect(ev.stats.criticalPath).toEqual(["p1", "p2", "p3"]);
+  });
+
+  it("derives suspended state cleanly, keeps downstream blocked, preserves progress on pause, and surfaces in briefing & exports", () => {
+    let doc = makeDoc([
+      { id: "root", track: "main", title: "Root Setup", status: "completed" },
+      {
+        id: "exp-paused",
+        track: "main",
+        title: "Paused Training Run",
+        status: "in_progress",
+        progress: 55,
+        active_focus: true,
+        depends_on: "root",
+        summary: "Checkpoint saved at epoch 12",
+        next_action: "Resume from epoch 12 after GPU frees up",
+      },
+      {
+        id: "after-paused",
+        track: "main",
+        title: "Eval After Paused Run",
+        status: "planned",
+        depends_on: "exp-paused",
+      },
+      {
+        id: "after-settled",
+        track: "aux",
+        title: "Pivot After Settled",
+        status: "planned",
+        depends_on: { node: "exp-paused", accept: "settled" },
+      },
+      {
+        id: "broken-paused",
+        track: "aux",
+        title: "Suspended With Broken Dep",
+        status: "suspended",
+        depends_on: "non-existent",
+      },
+    ]);
+
+    // Pausing preserves progress and clears active_focus by default
+    const paused = updateNode(doc, "exp-paused", {
+      status: "suspended",
+      summary: "Paused at epoch 12 due to GPU contention",
+    });
+    doc = paused.doc;
+    const pausedNode = doc.nodes.find((n) => n.id === "exp-paused")!;
+    expect(pausedNode.status).toBe("suspended");
+    expect(pausedNode.progress).toBe(55);
+    expect(pausedNode.active_focus).toBe(false);
+
+    // Invalid status throws a clear error
+    expect(() =>
+      updateNode(doc, "exp-paused", { status: "bogus" as NodeStatus }),
+    ).toThrow(/Invalid status/);
+
+    const ev = evaluateTree(doc);
+    expect(ev.nodesById["exp-paused"]!.derivedState).toBe("suspended");
+    expect(ev.nodesById["exp-paused"]!.locked).toBe(false);
+    expect(ev.nodesById["exp-paused"]!.warnings).toHaveLength(0);
+    expect(ev.nodesById["exp-paused"]!.unlocksNodeIds).toContain("after-paused");
+    // Suspended does NOT satisfy normal or :settled dependencies
+    expect(ev.nodesById["after-paused"]!.derivedState).toBe("blocked");
+    expect(ev.nodesById["after-settled"]!.derivedState).toBe("blocked");
+    // Invalid dependency still flags invalid even when status is suspended
+    expect(ev.nodesById["broken-paused"]!.derivedState).toBe("invalid");
+
+    expect(ev.stats.counts.suspended).toBe(1);
+    expect(ev.stats.suspendedIds).toEqual(["exp-paused"]);
+    expect(ev.stats.criticalPath).toContain("exp-paused");
+    // Suspended stays in completion denominator (1 completed out of 5 total, 0 deferred)
+    expect(ev.stats.completionRatio).toBeCloseTo(1 / 5);
+
+    // Briefing surfaces suspended count & dedicated section
+    const briefing = buildAgentBriefing(ev);
+    expect(briefing.progress.suspended).toBe(1);
+    expect(briefing.suspended.map((n) => n.id)).toEqual(["exp-paused"]);
+    const briefMd = formatBriefingMarkdown(briefing, "standard");
+    expect(briefMd).toContain("已暂停 **1**");
+    expect(briefMd).toContain("已暂停任务");
+    expect(briefMd).toContain("Paused Training Run");
+    expect(briefMd).toContain("55%");
+    expect(briefMd).toContain("Resume from epoch 12 after GPU frees up");
+
+    // Mermaid & SVG exports render suspended styling & progress
+    const mermaid = exportMermaid(ev);
+    expect(mermaid).toContain("classDef suspended");
+    expect(mermaid).toContain("class n_exp_paused suspended;");
+    expect(mermaid).toContain("Paused Training Run (55%)");
+
+    const svg = exportSvg(ev, { groupBy: "track", dark: true });
+    expect(svg).toContain("已暂停 55%");
+    expect(svg).toContain("已暂停 1");
+    expect(svg).toContain("#a855f7");
+
+    // Resuming back to in_progress preserves progress
+    const resumed = updateNode(doc, "exp-paused", { status: "in_progress" });
+    expect(resumed.doc.nodes.find((n) => n.id === "exp-paused")?.progress).toBe(55);
   });
 
   it("marks incomplete OR branch as obsolete when alternative succeeded", () => {

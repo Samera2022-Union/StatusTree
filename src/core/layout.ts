@@ -87,6 +87,12 @@ const STATUS_LANES: StatusLaneSpec[] = [
     match: (s, f) => s === "in_progress" || f,
   },
   {
+    id: "suspended",
+    label: "已暂停",
+    color: "#a855f7",
+    match: (s) => s === "suspended",
+  },
+  {
     id: "waiting-review",
     label: "等待人类 / 外部确认",
     color: "#fbbf24",

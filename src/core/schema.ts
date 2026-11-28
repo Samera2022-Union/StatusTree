@@ -3,6 +3,7 @@ import { z } from "zod";
 export const NODE_STATUSES = [
   "planned",
   "in_progress",
+  "suspended",
   "waiting_review",
   "completed",
   "stopped",
@@ -13,6 +14,7 @@ export type NodeStatus = (typeof NODE_STATUSES)[number];
 export const DERIVED_STATES = [
   "completed",
   "in_progress",
+  "suspended",
   "waiting_review",
   "ready",
   "blocked",

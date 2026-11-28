@@ -449,7 +449,7 @@ export async function generateAiConflictMerge(
     "Given a 3-way conflict (Base vs Current vs Incoming) on one progress node, merge the conflicting fields semantically without losing quantitative metrics, stop-point warnings, or human decisions.",
     "Return ONLY valid JSON matching this exact schema:",
     '{ "merged_values": { "<field>": <merged value> }, "rationale": "<concise explanation in Chinese>" }',
-    "For `status`, valid values are strictly: planned, in_progress, waiting_review, completed, stopped, deferred.",
+    "For `status`, valid values are strictly: planned, in_progress, suspended, waiting_review, completed, stopped, deferred.",
     "If one branch discovered a stop-point/failure (`stopped` + `stop_reason`), preserve that safety signal unless the other branch explicitly resolved it.",
     "For `metrics`, return a JSON object merging all valid keys; for `artifacts`, return a deduplicated string array.",
   ].join("\n");

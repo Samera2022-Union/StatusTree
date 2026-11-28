@@ -208,6 +208,42 @@ describe("Multi-Agent Concurrent Editing & Conflict Resolution", () => {
     });
   });
 
+  it("supports suspended status transitions cleanly across concurrent harnesses and conflict resolution", async () => {
+    await withTempHome(async (_tmpDir, treePath) => {
+      // Harness A sets n1 progress=65 and pauses it (suspended)
+      const rA = await mutateTreeConcurrently(
+        treePath,
+        "n1",
+        { status: "suspended", progress: 65, summary: "Paused while GPU 0 runs ablation" },
+        { baseRevision: 1, actor: "antigravity" },
+      );
+      expect(rA.outcome).toBe("applied");
+      expect(loadTreeDoc(treePath).nodes.find((n) => n.id === "n1")?.status).toBe("suspended");
+
+      // Harness B concurrently tries to mark n1 completed from stale rev #1 -> conflict detected
+      const rB = await mutateTreeConcurrently(
+        treePath,
+        "n1",
+        { status: "completed" },
+        { baseRevision: 1, actor: "codex" },
+      );
+      expect(rB.outcome).toBe("conflict");
+      const cfl = rB.conflict!;
+      expect(cfl.fields.find((f) => f.field === "status")?.current).toBe("suspended");
+      expect(cfl.fields.find((f) => f.field === "status")?.incoming).toBe("completed");
+
+      // Resolve keeping suspended
+      const resolved = resolveConflict(
+        loadTreeDoc(treePath),
+        cfl.id,
+        { status: "suspended" },
+        { resolvedBy: "antigravity", resolutionNote: "Keep suspended until GPU run finishes" },
+      );
+      saveTreeDoc(treePath, resolved.doc);
+      expect(loadTreeDoc(treePath).nodes.find((n) => n.id === "n1")?.status).toBe("suspended");
+    });
+  });
+
   it("persists project settings in YAML while isolating API keys strictly in local secrets.json", async () => {
     await withTempHome(async (_tmpDir, treePath) => {
       const doc = loadTreeDoc(treePath);

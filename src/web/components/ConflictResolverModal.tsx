@@ -22,6 +22,7 @@ import {
   formatCoordinatorPrompt,
   formatFieldValueForDisplay,
 } from "../../core/conflicts.js";
+import { NODE_STATUSES } from "../../core/schema.js";
 
 interface ConflictResolverModalProps {
   evaluated: EvaluatedTree;
@@ -36,7 +37,7 @@ interface ConflictResolverModalProps {
 type FieldChoice = "current" | "incoming" | "custom";
 
 const ENUM_OPTIONS: Record<string, string[]> = {
-  status: ["planned", "in_progress", "waiting_review", "completed", "stopped", "deferred"],
+  status: [...NODE_STATUSES],
   priority: ["critical", "high", "normal", "low"],
   display_mode: ["structured", "markdown"],
   content_presentation: ["inline", "compact"],

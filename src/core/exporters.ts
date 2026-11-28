@@ -46,6 +46,7 @@ const SYNC_END = "<!-- STATUSTREE:END -->";
 const STATE_LABEL: Record<DerivedState, string> = {
   completed: "已完成",
   in_progress: "进行中",
+  suspended: "已暂停",
   waiting_review: "待确认",
   ready: "可推进",
   blocked: "阻塞",
@@ -57,6 +58,7 @@ const STATE_LABEL: Record<DerivedState, string> = {
 const STATE_BADGE: Record<DerivedState, string> = {
   completed: "✓ 已完成",
   in_progress: "● 进行中",
+  suspended: "⏸ 已暂停",
   waiting_review: "⏳ 待确认",
   ready: "⚡ 可推进",
   blocked: "🔒 阻塞",
@@ -287,7 +289,7 @@ export function exportMermaid(
       const mId = sanitizeMermaidId(n.id);
       const focusPrefix = n.activeFocus ? "🎯 " : "";
       const progSuffix =
-        n.state === "in_progress" && n.progress !== undefined
+        (n.state === "in_progress" || n.state === "suspended") && n.progress !== undefined
           ? ` (${n.progress}%)`
           : "";
       const label = escapeMermaidText(
@@ -335,6 +337,9 @@ export function exportMermaid(
   );
   lines.push(
     "  classDef in_progress fill:#0EA5E9,stroke:#0284C7,color:#FFFFFF,stroke-width:2.5px;",
+  );
+  lines.push(
+    "  classDef suspended fill:#7E22CE,stroke:#A855F7,color:#FFFFFF,stroke-width:2px,stroke-dasharray: 5 3;",
   );
   lines.push(
     "  classDef waiting_review fill:#F59E0B,stroke:#D97706,color:#111827,stroke-width:2px;",
@@ -470,6 +475,7 @@ export function exportSvg(
         state: {
           completed: { bg: "#065f46", border: "#34d399", fg: "#ffffff" },
           in_progress: { bg: "#075985", border: "#38bdf8", fg: "#ffffff" },
+          suspended: { bg: "#3b1d5e", border: "#c084fc", fg: "#f3e8ff" },
           waiting_review: { bg: "#78350f", border: "#fbbf24", fg: "#fef3c7" },
           ready: { bg: "#3730a3", border: "#818cf8", fg: "#ffffff" },
           blocked: { bg: "#1a1d24", border: "#4b5563", fg: "#cbd5e1" },
@@ -503,6 +509,7 @@ export function exportSvg(
         state: {
           completed: { bg: "#10b981", border: "#059669", fg: "#ffffff" },
           in_progress: { bg: "#0284c7", border: "#0369a1", fg: "#ffffff" },
+          suspended: { bg: "#f3e8ff", border: "#9333ea", fg: "#581c87" },
           waiting_review: { bg: "#fef3c7", border: "#d97706", fg: "#78350f" },
           ready: { bg: "#4f46e5", border: "#4338ca", fg: "#ffffff" },
           blocked: { bg: "#e2e8f0", border: "#94a3b8", fg: "#334155" },
@@ -588,7 +595,7 @@ export function exportSvg(
     `<text x="64" y="33" font-family="${fontSans}" font-size="16" font-weight="700" fill="${pal.text}">${escapeXml(evaluated.doc.project.name)}</text>`,
   );
   out.push(
-    `<text x="64" y="52" font-family="${fontSans}" font-size="11.5" fill="${pal.muted}">总进度 ${st.counts.completed}/${st.total} (${pct}%) · 进行中 ${st.counts.in_progress} · 待确认 ${st.counts.waiting_review} · 可推进 ${st.counts.ready} · 停点 ${st.counts.stopped} · rev #${evaluated.doc.revision}</text>`,
+    `<text x="64" y="52" font-family="${fontSans}" font-size="11.5" fill="${pal.muted}">总进度 ${st.counts.completed}/${st.total} (${pct}%) · 进行中 ${st.counts.in_progress} · 已暂停 ${st.counts.suspended} · 待确认 ${st.counts.waiting_review} · 可推进 ${st.counts.ready} · 停点 ${st.counts.stopped} · rev #${evaluated.doc.revision}</text>`,
   );
 
   // Header right progress bar
@@ -603,6 +610,7 @@ export function exportSvg(
     const segs: Array<[number, string]> = [
       [st.counts.completed, "#10b981"],
       [st.counts.in_progress, "#0ea5e9"],
+      [st.counts.suspended, "#a855f7"],
       [st.counts.waiting_review, "#f59e0b"],
       [st.counts.ready, "#6366f1"],
       [st.counts.stopped, "#e11d48"],
@@ -775,7 +783,7 @@ export function exportSvg(
     const borderCol = n.activeFocus ? pal.focusBorder : stCol.border;
     const strokeW = n.activeFocus ? 3 : 1.8;
     const dash =
-      n.external || n.state === "deferred" || n.state === "invalid"
+      n.external || n.state === "suspended" || n.state === "deferred" || n.state === "invalid"
         ? 'stroke-dasharray="5 3"'
         : "";
 
@@ -793,9 +801,11 @@ export function exportSvg(
     const badge =
       n.state === "in_progress" && n.progress !== undefined
         ? `● 进行中 ${n.progress}%`
-        : n.state === "ready" && n.unlocksCount > 0
-          ? `⚡ 可推进 · 解锁 ${n.unlocksCount}`
-          : STATE_BADGE[n.state];
+        : n.state === "suspended" && n.progress !== undefined
+          ? `⏸ 已暂停 ${n.progress}%`
+          : n.state === "ready" && n.unlocksCount > 0
+            ? `⚡ 可推进 · 解锁 ${n.unlocksCount}`
+            : STATE_BADGE[n.state];
 
     if (titleLines.length === 1) {
       out.push(
@@ -831,6 +841,7 @@ export function exportSvg(
   const legendItems: Array<[string, string]> = [
     ["已完成", "#10b981"],
     ["进行中", "#0ea5e9"],
+    ["已暂停", "#a855f7"],
     ["待确认", "#f59e0b"],
     ["可推进", "#6366f1"],
     ["阻塞", "#64748b"],
@@ -844,7 +855,7 @@ export function exportSvg(
     out.push(
       `<text x="${lx + 15}" y="${fy + 27}" font-family="${fontSans}" font-size="11" fill="${pal.muted}">${label}</text>`,
     );
-    lx += 66;
+    lx += 62;
   }
 
   // Clickable GitHub Attribution on right side of footer

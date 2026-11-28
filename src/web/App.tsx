@@ -377,13 +377,18 @@ export function App() {
     async (nodeId: string, currentState: DerivedState) => {
       if (embedded) return;
       try {
-        const nextStatus = currentState === "completed" ? "in_progress" : "completed";
+        const nextStatus =
+          currentState === "completed" || currentState === "suspended"
+            ? "in_progress"
+            : "completed";
         await patchNode(nodeId, { status: nextStatus });
         await load();
         showToast(
           nextStatus === "completed"
             ? `✓ 已标记「${nodeId}」完成`
-            : `🔄 已将「${nodeId}」重新打开为进行中`,
+            : currentState === "suspended"
+              ? `▶ 已将「${nodeId}」恢复为进行中`
+              : `🔄 已将「${nodeId}」重新打开为进行中`,
         );
       } catch (e) {
         showToast(`操作失败: ${e instanceof Error ? e.message : String(e)}`);

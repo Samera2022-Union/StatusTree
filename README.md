@@ -19,7 +19,7 @@
 ### 1. 泳道分组 + 正交总线「理线器」（告别蜘蛛网）
 - **4 种排布规则随切**：
   - **泳道理线 · 按轨道（默认）**：每条并行研究/开发线独占一条带色标的横向泳道，X 轴按因果拓扑层级 `Stage L0..LN` 严格对齐。
-  - **状态泳道 · 按进度**：按「进行中/焦点 → 待确认 → 可推进 → 停点/异常 → 阻塞 → 已完成」分组切片。
+  - **状态泳道 · 按进度**：按「进行中/焦点 → 已暂停 → 待确认 → 可推进 → 停点/异常 → 阻塞 → 已完成」分组切片。
   - **紧凑拓扑 · LR / 纵向树 · TB**：经典 Dagre 拓扑视图。
 - **VLSI Left-Edge 通道布线**：在泳道间预留专属水平「理线走廊」与列间竖向线槽，长跨度线与跨轨道线自动按 `11px` 间隔圆角 90° 走线，**绝不穿透任何节点卡片或逻辑网关**。
 - **「理线降噪」按需亮线**：默认淡化跨泳道长线与软关联线；悬停或点击任意节点，其完整上下游因果线束瞬间高亮。
@@ -27,7 +27,7 @@
 ### 2. 表达力完备的 DAG 依赖与科研进度语义
 - **嵌套布尔依赖表达式 (`DepExpr`)**：支持 `AND` / `OR` / `NOT` 任意嵌套与显式网关节点，并支持 `:settled`（上游完成或触发停点均可解锁后续修订分支）。
 - **软血缘关联 (`relations`)**：除硬依赖外，支持 `informs`（启发）、`spawns`（派生新课题）、`refutes`（证伪）、`supersedes`（替代）。
-- **6 存储态 × 8 派生态 + 焦点信标**：`completed`、`in_progress`、`waiting_review`、`ready`（自动计算解锁下游数）、`blocked`（自动生成阻塞原因）、`stopped`（停点/反例）、`deferred`、`invalid`，以及 **`active_focus`（🎯 YOU ARE HERE）**。
+- **7 存储态 × 9 派生态 + 焦点信标**：`completed`、`in_progress`、`suspended`（已暂停/保留进度待恢复）、`waiting_review`、`ready`（自动计算解锁下游数）、`blocked`（自动生成阻塞原因）、`stopped`（停点/反例）、`deferred`、`invalid`，以及 **`active_focus`（🎯 YOU ARE HERE）**。
 - **自动拓扑诊断 (`st doctor`)**：Kahn+DFS 循环依赖检测、悬空引用检查、关键路径提取、以及磁盘产物文件缺失/过期漂移告警。
 
 ### 3. 三分页右侧工作台 + 两层自由展示（内容与多媒体绑定）
@@ -132,6 +132,7 @@ st next                                   # 按关键路径与解锁杠杆推荐
 # 修改与维护进度图（人或 AI Agent 均可调用）
 st focus <node-id>                        # 移动 🎯 YOU ARE HERE 当前焦点
 st set <node-id> --status in_progress --progress 50
+st set <node-id> --status suspended --summary "暂缓执行，优先处理阻塞主线" --next "待算力释放后从 50% 恢复"
 st set <node-id> --status completed \
   --summary "验证通过，主指标提升 31%" \
   --metric MAE=0.043 --metric latency=1.03x \

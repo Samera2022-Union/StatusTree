@@ -3,9 +3,11 @@ import path from "node:path";
 import {
   buildGraphViewModel,
   computeSwimlaneLayout,
+  evaluateTree,
   LAYOUT_CONSTANTS,
   loadAndEvaluateTree,
   packIntervals,
+  parseStatusTreeDoc,
   worldWaypointsToCytoscape,
 } from "../index.js";
 
@@ -116,5 +118,29 @@ describe("Swimlane + Orthogonal Bus Cable Organizer (理线器)", () => {
         }
       }
     }
+  });
+
+  it("places suspended nodes in their own status swimlane when groupBy='status'", () => {
+    const doc = parseStatusTreeDoc({
+      version: 1,
+      project: { id: "status-lane-demo", name: "Status Lane Demo" },
+      tracks: [{ id: "main", name: "Main", order: 0 }],
+      nodes: [
+        { id: "a", track: "main", title: "Active", status: "in_progress" },
+        { id: "b", track: "main", title: "Paused", status: "suspended", progress: 40 },
+        { id: "c", track: "main", title: "Done", status: "completed" },
+      ],
+    });
+    const ev = evaluateTree(doc);
+    const graph = buildGraphViewModel(ev);
+    const layout = computeSwimlaneLayout(ev, graph, { groupBy: "status" });
+
+    const suspendedLane = layout.lanes.find((l) => l.id === "suspended");
+    expect(suspendedLane).toBeDefined();
+    expect(suspendedLane!.label).toBe("已暂停");
+    expect(suspendedLane!.subtitle).toBe("1 项");
+    const posB = layout.positions["n:b"]!;
+    expect(posB.y).toBeGreaterThanOrEqual(suspendedLane!.topY);
+    expect(posB.y).toBeLessThanOrEqual(suspendedLane!.bottomY);
   });
 });

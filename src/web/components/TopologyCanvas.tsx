@@ -67,6 +67,7 @@ interface HoverTooltip {
 const STATE_BADGE: Record<DerivedState, string> = {
   completed: "✓ 已完成",
   in_progress: "● 进行中",
+  suspended: "⏸ 已暂停",
   waiting_review: "⏳ 待确认",
   ready: "⚡ 可推进",
   blocked: "🔒 阻塞",
@@ -87,6 +88,9 @@ function getPalette(dark: boolean) {
         completedBorder: "#34d399",
         inProgressBg: "#075985",
         inProgressBorder: "#38bdf8",
+        suspendedBg: "#3b1d5e",
+        suspendedBorder: "#c084fc",
+        suspendedText: "#f3e8ff",
         reviewBg: "#78350f",
         reviewBorder: "#fbbf24",
         readyBg: "#3730a3",
@@ -123,6 +127,9 @@ function getPalette(dark: boolean) {
         completedBorder: "#059669",
         inProgressBg: "#0284c7",
         inProgressBorder: "#0369a1",
+        suspendedBg: "#f3e8ff",
+        suspendedBorder: "#9333ea",
+        suspendedText: "#581c87",
         reviewBg: "#fef3c7",
         reviewBorder: "#d97706",
         readyBg: "#4f46e5",
@@ -423,9 +430,11 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
           const baseBadge =
             n.state === "in_progress" && n.progress !== undefined
               ? `● 进行中 ${n.progress}%`
-              : n.state === "ready" && n.unlocksCount > 0
-                ? `⚡ 可推进 · 解锁 ${n.unlocksCount}`
-                : STATE_BADGE[n.state];
+              : n.state === "suspended" && n.progress !== undefined
+                ? `⏸ 已暂停 ${n.progress}%`
+                : n.state === "ready" && n.unlocksCount > 0
+                  ? `⚡ 可推进 · 解锁 ${n.unlocksCount}`
+                  : STATE_BADGE[n.state];
           const badge = n.isSplicePoint
             ? `${baseBadge} · 切分点 →${n.spliceDownstreamCount ?? 0}`
             : baseBadge;
@@ -552,6 +561,16 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               "underlay-color": p.inProgressBorder,
               "underlay-padding": 4,
               "underlay-opacity": 0.22,
+            } as never,
+          },
+          {
+            selector: "node[kind='node'][state='suspended'][external='no']",
+            style: {
+              "background-color": p.suspendedBg,
+              "border-color": p.suspendedBorder,
+              "border-style": "dashed",
+              "border-width": 2,
+              color: p.suspendedText,
             } as never,
           },
           {
@@ -1366,6 +1385,9 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               {tooltip.activeFocus ? "🎯 " : ""}
               {tooltip.label}
             </div>
+            {tooltip.state === "suspended" && (
+              <div className="text-purple-400 font-medium">⏸ 当前已暂停</div>
+            )}
             {tooltip.blockerSummary && (
               <div className="text-amber-400 font-medium">🔒 {tooltip.blockerSummary}</div>
             )}
@@ -1404,6 +1426,10 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" />
               进行中
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-purple-500" />
+              已暂停
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />

@@ -3,6 +3,7 @@ import {
   Crosshair,
   Clock,
   OctagonAlert,
+  PauseCircle,
   Zap,
   Layers,
   ChevronRight,
@@ -34,6 +35,7 @@ export function TrackSidebar({
     ...new Set([...stats.activeFocusIds, ...stats.inProgressIds]),
   ].map((id) => nodesById[id]!);
 
+  const suspendedList = stats.suspendedIds.map((id) => nodesById[id]!);
   const reviewList = stats.waitingReviewIds.map((id) => nodesById[id]!);
   const stopList = stats.stoppedIds.map((id) => nodesById[id]!);
   const readyList = stats.readyFrontierIds.map((id) => nodesById[id]!);
@@ -68,6 +70,11 @@ export function TrackSidebar({
                 className="bg-sky-500 transition-all"
                 style={{ width: `${(stats.counts.in_progress / stats.total) * 100}%` }}
                 title={`进行中: ${stats.counts.in_progress}`}
+              />
+              <div
+                className="bg-purple-500 transition-all"
+                style={{ width: `${(stats.counts.suspended / stats.total) * 100}%` }}
+                title={`已暂停: ${stats.counts.suspended}`}
               />
               <div
                 className="bg-amber-500 transition-all"
@@ -197,6 +204,39 @@ export function TrackSidebar({
                   {nv.node.progress !== undefined && (
                     <span className="text-sky-400">{nv.node.progress}%</span>
                   )}
+                </div>
+              </button>
+            ))}
+          </section>
+        )}
+
+        {/* Suspended / Paused */}
+        {suspendedList.length > 0 && (
+          <section className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-purple-400 px-1">
+              <PauseCircle className="w-3.5 h-3.5" />
+              <span>已暂停 ({suspendedList.length})</span>
+            </div>
+            {suspendedList.map((nv) => (
+              <button
+                key={nv.node.id}
+                onClick={() => onJumpToNode(nv.node.id)}
+                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
+                  selectedNodeId === nv.node.id
+                    ? "bg-purple-500/15 border-purple-400/60"
+                    : "border-transparent hover:bg-[var(--surface-2)]"
+                }`}
+              >
+                <div className="font-medium text-[var(--text)] truncate flex items-center gap-1">
+                  <span className="truncate flex-1">{nv.node.title}</span>
+                  {nv.node.progress !== undefined && (
+                    <span className="text-[10px] font-mono text-purple-300 shrink-0">
+                      {nv.node.progress}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-[var(--muted)] truncate mt-0.5">
+                  {nv.node.summary ?? nv.node.next_action ?? nv.node.track}
                 </div>
               </button>
             ))}

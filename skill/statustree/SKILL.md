@@ -22,10 +22,11 @@ Run one of the following **first**:
   st context --node <target-node-id>
   ```
 
-Always check these three sections before acting:
+Always check these sections before acting:
 1. **Waiting on Human / External Approval (`waiting_review`)**: Never bypass a human review gate (e.g., advisor sign-off on an experiment plan) unless the user explicitly approves it or has recorded approval in `human_note`.
-2. **Stop-Points & Lessons Learned (`stopped` / `stop_reason`)**: Respect prior negative findings, methodological traps, and stop-points—never repeat refuted experiments.
-3. **Human Decisions (`human_note`)**: Treat `human_note` entries as direct steering instructions written by the user via the visual UI.
+2. **Suspended / Paused Tasks (`suspended`)**: Respect paused branches—check their `summary`, `next_action`, and `human_note` before resuming work.
+3. **Stop-Points & Lessons Learned (`stopped` / `stop_reason`)**: Respect prior negative findings, methodological traps, and stop-points—never repeat refuted experiments.
+4. **Human Decisions (`human_note`)**: Treat `human_note` entries as direct steering instructions written by the user via the visual UI.
 
 ## 2. While Working (Keep "YOU ARE HERE" Live)
 
@@ -46,6 +47,12 @@ st set <node-id> \
   --summary "Concise verified result (keep facts separate from hypotheses)" \
   --metric MAE=0.0433 --metric latency=1.03x \
   --artifact path/to/report.md --artifact path/to/figure.png
+
+# Paused / temporarily suspended (preserves existing progress & clears active_focus)
+st set <node-id> \
+  --status suspended \
+  --summary "Reason for pausing and current checkpoint" \
+  --next "Condition or first step to resume"
 
 # Triggered a stop-point or negative finding
 st set <node-id> \

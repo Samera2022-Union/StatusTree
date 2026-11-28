@@ -106,6 +106,7 @@ export interface TreeStats {
   completionRatio: number;
   activeFocusIds: string[];
   inProgressIds: string[];
+  suspendedIds: string[];
   waitingReviewIds: string[];
   readyFrontierIds: string[];
   stoppedIds: string[];
@@ -141,6 +142,7 @@ function emptyCounts(): Record<DerivedState, number> {
   return {
     completed: 0,
     in_progress: 0,
+    suspended: 0,
     waiting_review: 0,
     ready: 0,
     blocked: 0,
@@ -565,6 +567,8 @@ export function evaluateTree(
       derived = "invalid";
     } else if (node.status === "in_progress") {
       derived = "in_progress";
+    } else if (node.status === "suspended") {
+      derived = "suspended";
     } else if (node.status === "waiting_review") {
       derived = "waiting_review";
     } else {
@@ -621,6 +625,7 @@ export function evaluateTree(
   const counts = emptyCounts();
   const activeFocusIds: string[] = [];
   const inProgressIds: string[] = [];
+  const suspendedIds: string[] = [];
   const waitingReviewIds: string[] = [];
   const readyFrontierIds: string[] = [];
   const stoppedIds: string[] = [];
@@ -715,6 +720,7 @@ export function evaluateTree(
 
     if (node.active_focus) activeFocusIds.push(node.id);
     if (derivedState === "in_progress") inProgressIds.push(node.id);
+    if (derivedState === "suspended") suspendedIds.push(node.id);
     if (derivedState === "waiting_review") waitingReviewIds.push(node.id);
     if (derivedState === "ready") readyFrontierIds.push(node.id);
     if (derivedState === "stopped") stoppedIds.push(node.id);
@@ -818,6 +824,7 @@ export function evaluateTree(
       completionRatio,
       activeFocusIds,
       inProgressIds,
+      suspendedIds,
       waitingReviewIds,
       readyFrontierIds,
       stoppedIds,

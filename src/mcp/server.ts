@@ -142,7 +142,7 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
   // ── Tool 2: get_actionable_frontier ───────────────────────────────────────
   server.tool(
     "get_actionable_frontier",
-    "List all currently ready (unblocked) nodes ranked by critical path, priority, and downstream unlock impact, plus waiting-review and in-progress items.",
+    "List all currently ready (unblocked) nodes ranked by critical path, priority, and downstream unlock impact, plus waiting-review, suspended (paused), and active-focus items.",
     {
       file: z.string().optional().describe("Optional path to statustree.yaml"),
     },
@@ -173,6 +173,19 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
             summary: nv.node.summary,
           };
         }),
+        suspended: evaluated.stats.suspendedIds.map((id) => {
+          const nv = evaluated.nodesById[id]!;
+          return {
+            id,
+            title: nv.node.title,
+            track: nv.node.track,
+            progress: nv.node.progress,
+            owner: nv.node.owner,
+            summary: nv.node.summary,
+            nextAction: nv.node.next_action,
+            humanNote: nv.node.human_note,
+          };
+        }),
         waitingReview: evaluated.stats.waitingReviewIds.map((id) => {
           const nv = evaluated.nodesById[id]!;
           return {
@@ -193,11 +206,16 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
   // ── Tool 3: update_node ───────────────────────────────────────────────────
   server.tool(
     "update_node",
-    "Update a progress node's status, progress percentage, summary, quantitative metrics, artifacts, next_action, stop_reason, or active_focus. Immediately persists to statustree.yaml and live-reloads the human visualization UI.",
+    "Update a progress node's status (including pausing via 'suspended'), progress percentage, summary, quantitative metrics, artifacts, next_action, stop_reason, or active_focus. Immediately persists to statustree.yaml and live-reloads the human visualization UI.",
     {
       file: z.string().optional().describe("Optional path to statustree.yaml"),
       node_id: z.string().describe("Target node ID"),
-      status: z.enum(NODE_STATUSES).optional(),
+      status: z
+        .enum(NODE_STATUSES)
+        .optional()
+        .describe(
+          "Node status: planned | in_progress | suspended (paused) | waiting_review | completed | stopped | deferred",
+        ),
       progress: z.number().min(0).max(100).optional(),
       summary: z.string().optional(),
       next_action: z.string().optional(),

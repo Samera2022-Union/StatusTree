@@ -79,6 +79,7 @@ type InspectorTab = "view" | "review" | "agent";
 const STATUS_OPTIONS: Array<{ value: NodeStatus; label: string; color: string }> = [
   { value: "planned", label: "计划", color: "border-indigo-500/50 text-indigo-400" },
   { value: "in_progress", label: "进行中", color: "border-sky-500/50 text-sky-400" },
+  { value: "suspended", label: "已暂停", color: "border-purple-500/50 text-purple-400" },
   { value: "waiting_review", label: "待确认", color: "border-amber-500/50 text-amber-400" },
   { value: "completed", label: "已完成", color: "border-emerald-500/50 text-emerald-400" },
   { value: "stopped", label: "停点", color: "border-rose-500/50 text-rose-400" },
@@ -88,6 +89,7 @@ const STATUS_OPTIONS: Array<{ value: NodeStatus; label: string; color: string }>
 const DERIVED_PILL: Record<DerivedState, { label: string; cls: string }> = {
   completed: { label: "✓ 已完成", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/35" },
   in_progress: { label: "● 进行中", cls: "bg-sky-500/15 text-sky-400 border-sky-500/35" },
+  suspended: { label: "⏸ 已暂停", cls: "bg-purple-500/15 text-purple-400 border-purple-500/35" },
   waiting_review: { label: "⏳ 待确认", cls: "bg-amber-500/15 text-amber-400 border-amber-500/35" },
   ready: { label: "⚡ 可推进", cls: "bg-indigo-500/15 text-indigo-400 border-indigo-500/35" },
   blocked: { label: "🔒 阻塞", cls: "bg-slate-500/15 text-slate-300 border-slate-500/35" },
@@ -493,7 +495,10 @@ export function NodeInspector({
         human_note: humanNote,
         markdown: markdownBody,
         markdown_file: markdownFile,
-        progress: nv.node.status === "in_progress" ? progress : undefined,
+        progress:
+          nv.node.status === "in_progress" || nv.node.status === "suspended"
+            ? progress
+            : undefined,
       },
       "已保存并同步至 statustree.yaml",
     );
@@ -984,7 +989,8 @@ export function NodeInspector({
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className={`px-2 py-0.5 rounded-full border font-medium ${pill.cls}`}>
             {pill.label}
-            {nv.derivedState === "in_progress" && nv.node.progress !== undefined
+            {(nv.derivedState === "in_progress" || nv.derivedState === "suspended") &&
+            nv.node.progress !== undefined
               ? ` ${nv.node.progress}%`
               : ""}
           </span>
@@ -1637,7 +1643,7 @@ export function NodeInspector({
                     );
                   })}
                 </div>
-                {nv.node.status === "in_progress" && (
+                {(nv.node.status === "in_progress" || nv.node.status === "suspended") && (
                   <div className="flex items-center gap-3 pt-1">
                     <span className="text-[var(--muted)] shrink-0">进度 {progress}%</span>
                     <input
@@ -1649,7 +1655,9 @@ export function NodeInspector({
                       onChange={(e) => setProgress(Number(e.target.value))}
                       onMouseUp={() => void handlePatch({ progress })}
                       onTouchEnd={() => void handlePatch({ progress })}
-                      className="flex-1 accent-sky-400"
+                      className={`flex-1 ${
+                        nv.node.status === "suspended" ? "accent-purple-400" : "accent-sky-400"
+                      }`}
                     />
                   </div>
                 )}

@@ -370,6 +370,11 @@ program
     }
     if (items.length === 0) {
       console.log("No ready tasks in frontier right now.");
+      if (evaluated.stats.suspendedIds.length > 0) {
+        console.log(
+          `Suspended / paused (${evaluated.stats.suspendedIds.length}): ${evaluated.stats.suspendedIds.join(", ")}`,
+        );
+      }
       if (evaluated.stats.waitingReviewIds.length > 0) {
         console.log(
           `Waiting on human/external review (${evaluated.stats.waitingReviewIds.length}): ${evaluated.stats.waitingReviewIds.join(", ")}`,
@@ -411,7 +416,7 @@ program
   .option("--title <title>", "Update node title")
   .option("--track <trackId>", "Move node to another track")
   .option("--kind <kind>", "milestone | experiment | task | decision | idea")
-  .option("--status <status>", "planned | in_progress | waiting_review | completed | stopped | deferred")
+  .option("--status <status>", "planned | in_progress | suspended | waiting_review | completed | stopped | deferred")
   .option("--progress <n>", "Progress percentage (0-100)")
   .option("--priority <p>", "critical | high | normal | low")
   .option("--owner <owner>", "Owner name")
@@ -506,7 +511,7 @@ program
   .requiredOption("--title <title>", "Node title")
   .requiredOption("--track <trackId>", "Track ID")
   .option("--kind <kind>", "milestone | experiment | task | decision | idea", "task")
-  .option("--status <status>", "planned | in_progress | waiting_review | completed | stopped | deferred", "planned")
+  .option("--status <status>", "planned | in_progress | suspended | waiting_review | completed | stopped | deferred", "planned")
   .option("--priority <p>", "critical | high | normal | low")
   .option("--owner <owner>", "Owner")
   .option("--summary <text>", "Summary")

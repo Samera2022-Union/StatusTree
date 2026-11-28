@@ -56,6 +56,7 @@ export interface AgentBriefing {
     total: number;
     completionPercent: number;
     inProgress: number;
+    suspended: number;
     waitingReview: number;
     ready: number;
     blocked: number;
@@ -73,6 +74,7 @@ export interface AgentBriefing {
   activeFocus: BriefNodeSummary[];
   humanDecisions: BriefNodeSummary[];
   stopPoints: BriefNodeSummary[];
+  suspended: BriefNodeSummary[];
   waitingReview: BriefNodeSummary[];
   readyFrontier: BriefNodeSummary[];
   parallelActive: BriefNodeSummary[];
@@ -98,6 +100,7 @@ export interface AgentBriefing {
 const STATE_EMOJI: Record<DerivedState, string> = {
   completed: "✅",
   in_progress: "🔄",
+  suspended: "⏸️",
   waiting_review: "⏳",
   ready: "⚡",
   blocked: "🔒",
@@ -109,6 +112,7 @@ const STATE_EMOJI: Record<DerivedState, string> = {
 const STATE_ZH: Record<DerivedState, string> = {
   completed: "已完成",
   in_progress: "进行中",
+  suspended: "已暂停",
   waiting_review: "待确认",
   ready: "可推进",
   blocked: "阻塞",
@@ -197,6 +201,10 @@ export function buildAgentBriefing(
     .filter(
       (nv) => nv.derivedState === "stopped" || Boolean(nv.node.stop_reason?.trim()),
     )
+    .map(toBriefNode);
+
+  const suspended = nodeViews
+    .filter((nv) => nv.derivedState === "suspended")
     .map(toBriefNode);
 
   const waitingReview = nodeViews
@@ -321,6 +329,7 @@ export function buildAgentBriefing(
       total: evaluated.stats.total,
       completionPercent: Math.round(evaluated.stats.completionRatio * 100),
       inProgress: evaluated.stats.counts.in_progress,
+      suspended: evaluated.stats.counts.suspended,
       waitingReview: evaluated.stats.counts.waiting_review,
       ready: evaluated.stats.counts.ready,
       blocked: evaluated.stats.counts.blocked,
@@ -338,6 +347,7 @@ export function buildAgentBriefing(
     activeFocus,
     humanDecisions,
     stopPoints,
+    suspended,
     waitingReview,
     readyFrontier,
     parallelActive,
@@ -357,7 +367,7 @@ export function formatBriefingMarkdown(
 
   lines.push(`# StatusTree Context Briefing — ${briefing.project.name}`);
   lines.push(
-    `> 总进度 **${p.completed}/${p.total} (${p.completionPercent}%)** | 进行中 **${p.inProgress}** | 待确认 **${p.waitingReview}** | 可推进 **${p.ready}** | 阻塞 **${p.blocked}** | 停点 **${p.stopped}** | rev \`#${briefing.project.revision}\``,
+    `> 总进度 **${p.completed}/${p.total} (${p.completionPercent}%)** | 进行中 **${p.inProgress}** | 已暂停 **${p.suspended}** | 待确认 **${p.waitingReview}** | 可推进 **${p.ready}** | 阻塞 **${p.blocked}** | 停点 **${p.stopped}** | rev \`#${briefing.project.revision}\``,
   );
   if (briefing.project.rootDir) {
     lines.push(`> 项目根目录: \`${briefing.project.rootDir}\``);
@@ -511,6 +521,24 @@ export function formatBriefingMarkdown(
     lines.push("");
   }
 
+  // Suspended / Paused branches
+  if (briefing.suspended.length > 0) {
+    lines.push("## ⏸️ 已暂停任务 (Suspended — 恢复执行前请核对暂停原因与上下文)");
+    for (const n of briefing.suspended) {
+      const prog = n.progress !== undefined ? `, ${n.progress}%` : "";
+      lines.push(
+        `- ⏸️ **${n.title}** (\`${n.id}\`, \`${n.track}\`${prog}): ${n.summary ?? n.nextAction ?? "已暂停"}`,
+      );
+      if (budget !== "compact" && n.summary && n.nextAction) {
+        lines.push(`  - 恢复后动作: ${n.nextAction}`);
+      }
+      if (n.humanNote) {
+        lines.push(`  - 🧑 人类批注: ${n.humanNote}`);
+      }
+    }
+    lines.push("");
+  }
+
   // 5. Stop-points & Lessons Learned (Anti-Mistake Constraints!)
   if (briefing.stopPoints.length > 0) {
     lines.push("## 5. 关键停点、反例与硬约束 (Stop-Points & Lessons — 切勿重复踩坑)");
@@ -557,7 +585,7 @@ export function formatBriefingMarkdown(
     "- 开始某节点前：`st focus <id>` 并标记 `st set <id> --status in_progress`",
   );
   lines.push(
-    "- 完成实验/代码或触发停点时：立即回写 `st set <id> --status completed|stopped|waiting_review --summary \"...\" --metric k=v --artifact path`（或调用 MCP `update_node`）",
+    "- 完成实验/代码、暂停任务或触发停点时：立即回写 `st set <id> --status completed|suspended|stopped|waiting_review --summary \"...\" --metric k=v --artifact path`（或调用 MCP `update_node`）",
   );
 
   return lines.join("\n");
