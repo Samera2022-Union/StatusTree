@@ -12,7 +12,7 @@
 
 import type { EvaluatedTree } from "./engine.js";
 import type { DepExpr, DerivedState, NodeKind, RelationType } from "./schema.js";
-import { computeChapterPartition } from "./chapters.js";
+import { computeChapterPartition, type ChapterPartition } from "./chapters.js";
 
 export type GateKind = "and" | "or" | "not";
 
@@ -362,4 +362,205 @@ export function buildGraphViewModel(
     nodes: filteredNodes,
     edges: filteredEdges,
   };
+}
+
+export interface TaskChainOptions {
+  /** Include soft relations (`spawns` transitively; `informs`/`refutes`/`supersedes` 1-hop). Default: true */
+  includeSoftEdges?: boolean;
+  /** Include all nodes belonging to the same track as `targetNodeId`. Default: true */
+  includeSameTrack?: boolean;
+  /** Optional chapter partition: if `targetNodeId` is a splice anchor, include the chapter it opens */
+  chapterPartition?: ChapterPartition | null;
+}
+
+/**
+ * Collect the full task & causal chain around `targetNodeId`:
+ * - `targetNodeId` itself
+ * - All nodes in the same track (`node.track === target.node.track`)
+ * - Full transitive upstream closure (hard `depends_on` + incoming `spawns`)
+ * - Full transitive downstream closure (hard `depends_on` + outgoing `spawns`)
+ * - Direct 1-hop soft cross-references (`informs` / `refutes` / `supersedes`) without feedback-loop explosion
+ * - If `targetNodeId` is a splice-point portal, all nodes of the chapter it opens
+ */
+export function collectTaskChainNodeIds(
+  evaluated: EvaluatedTree,
+  targetNodeId: string,
+  options: TaskChainOptions = {},
+): Set<string> {
+  const {
+    includeSoftEdges = true,
+    includeSameTrack = true,
+    chapterPartition = null,
+  } = options;
+
+  const target = evaluated.nodesById[targetNodeId];
+  if (!target) return new Set<string>();
+
+  const result = new Set<string>([targetNodeId]);
+
+  // 1. Transitive upstream along hard dependencies + incoming `spawns`
+  const upQueue: string[] = [targetNodeId];
+  const seenUp = new Set<string>([targetNodeId]);
+  for (let i = 0; i < upQueue.length; i++) {
+    const curId = upQueue[i]!;
+    const nv = evaluated.nodesById[curId];
+    if (!nv) continue;
+    for (const pred of nv.predecessors) {
+      if (!seenUp.has(pred)) {
+        seenUp.add(pred);
+        result.add(pred);
+        upQueue.push(pred);
+      }
+    }
+    if (includeSoftEdges) {
+      for (const rel of nv.softIn) {
+        if (rel.type === "spawns" && !seenUp.has(rel.from)) {
+          seenUp.add(rel.from);
+          result.add(rel.from);
+          upQueue.push(rel.from);
+        }
+      }
+    }
+  }
+
+  // 2. Transitive downstream along hard dependencies + outgoing `spawns`
+  const downQueue: string[] = [targetNodeId];
+  const seenDown = new Set<string>([targetNodeId]);
+  for (let i = 0; i < downQueue.length; i++) {
+    const curId = downQueue[i]!;
+    const nv = evaluated.nodesById[curId];
+    if (!nv) continue;
+    for (const succ of nv.successors) {
+      if (!seenDown.has(succ)) {
+        seenDown.add(succ);
+        result.add(succ);
+        downQueue.push(succ);
+      }
+    }
+    if (includeSoftEdges) {
+      for (const rel of nv.softOut) {
+        if (rel.type === "spawns" && !seenDown.has(rel.to)) {
+          seenDown.add(rel.to);
+          result.add(rel.to);
+          downQueue.push(rel.to);
+        }
+      }
+    }
+  }
+
+  // 3. Direct 1-hop soft cross-references on the target node itself
+  if (includeSoftEdges) {
+    for (const rel of target.softIn) result.add(rel.from);
+    for (const rel of target.softOut) result.add(rel.to);
+  }
+
+  // 4. All sibling nodes belonging to the same task track
+  if (includeSameTrack) {
+    const trackId = target.node.track;
+    for (const id of evaluated.orderedNodeIds) {
+      if (evaluated.nodesById[id]?.node.track === trackId) {
+        result.add(id);
+      }
+    }
+  }
+
+  // 5. If target node is a splice-point boundary, include the chapter it opens
+  if (chapterPartition?.hasSplicePoints) {
+    const opened = chapterPartition.chapterByAnchorNodeId[targetNodeId];
+    if (opened) {
+      for (const id of opened.visibleNodeIds) {
+        result.add(id);
+      }
+    }
+  }
+
+  return result;
+}
+
+export interface GraphTaskChainIds {
+  nodeIds: Set<string>;
+  edgeIds: Set<string>;
+}
+
+/**
+ * Resolve exact GraphViewModel element IDs (`n:...` progress nodes, `g:...` logic gates,
+ * and `e:...` edges) belonging to `targetNodeId`'s task chain.
+ */
+export function collectGraphTaskChainIds(
+  evaluated: EvaluatedTree,
+  graph: GraphViewModel,
+  targetNodeId: string,
+  options: TaskChainOptions = {},
+): GraphTaskChainIds {
+  const rawNodeIds = collectTaskChainNodeIds(evaluated, targetNodeId, options);
+  const graphNodeIds = new Set<string>();
+  const gateIds = new Set<string>();
+
+  for (const n of graph.nodes) {
+    if (n.type === "node") {
+      if (rawNodeIds.has(n.nodeId)) {
+        graphNodeIds.add(n.id);
+      }
+    } else {
+      gateIds.add(n.id);
+    }
+  }
+
+  if (gateIds.size > 0) {
+    const inMap = new Map<string, string[]>();
+    const outMap = new Map<string, string[]>();
+    for (const e of graph.edges) {
+      if (e.soft) continue;
+      const inList = inMap.get(e.to) ?? [];
+      inList.push(e.from);
+      inMap.set(e.to, inList);
+
+      const outList = outMap.get(e.from) ?? [];
+      outList.push(e.to);
+      outMap.set(e.from, outList);
+    }
+
+    const hasChainInput = new Set<string>();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const gid of gateIds) {
+        if (hasChainInput.has(gid)) continue;
+        const inputs = inMap.get(gid) ?? [];
+        if (inputs.some((src) => graphNodeIds.has(src) || hasChainInput.has(src))) {
+          hasChainInput.add(gid);
+          changed = true;
+        }
+      }
+    }
+
+    const hasChainOutput = new Set<string>();
+    changed = true;
+    while (changed) {
+      changed = false;
+      for (const gid of gateIds) {
+        if (hasChainOutput.has(gid)) continue;
+        const outputs = outMap.get(gid) ?? [];
+        if (outputs.some((dst) => graphNodeIds.has(dst) || hasChainOutput.has(dst))) {
+          hasChainOutput.add(gid);
+          changed = true;
+        }
+      }
+    }
+
+    for (const gid of gateIds) {
+      if (hasChainInput.has(gid) && hasChainOutput.has(gid)) {
+        graphNodeIds.add(gid);
+      }
+    }
+  }
+
+  const graphEdgeIds = new Set<string>();
+  for (const e of graph.edges) {
+    if (graphNodeIds.has(e.from) && graphNodeIds.has(e.to)) {
+      graphEdgeIds.add(e.id);
+    }
+  }
+
+  return { nodeIds: graphNodeIds, edgeIds: graphEdgeIds };
 }

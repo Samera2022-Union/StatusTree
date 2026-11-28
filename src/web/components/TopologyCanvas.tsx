@@ -10,8 +10,9 @@ import {
   ScanSearch,
 } from "lucide-react";
 import type { EvaluatedTree, GraphViewModel } from "../api.js";
+import type { ChapterPartition } from "../../core/chapters.js";
 import type { DerivedState } from "../../core/schema.js";
-import { toGraphNodeId } from "../../core/graphView.js";
+import { collectGraphTaskChainIds, toGraphNodeId } from "../../core/graphView.js";
 import { STATUSTREE_GITHUB_URL } from "../../core/exporters.js";
 import {
   computeSwimlaneLayout,
@@ -34,9 +35,11 @@ export interface TopologyCanvasHandle {
 interface TopologyCanvasProps {
   graph: GraphViewModel | null;
   evaluated: EvaluatedTree | null;
+  chapterPartition?: ChapterPartition | null;
   dark: boolean;
   layoutMode: LayoutMode;
   calmCrossLane: boolean;
+  includeSoftEdges?: boolean;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string | null) => void;
   onQuickToggleComplete?: (nodeId: string, currentState: DerivedState) => void;
@@ -153,9 +156,11 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
     {
       graph,
       evaluated,
+      chapterPartition = null,
       dark,
       layoutMode,
       calmCrossLane,
+      includeSoftEdges = true,
       selectedNodeId,
       onSelectNode,
       onQuickToggleComplete,
@@ -169,15 +174,63 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
     const cyRef = useRef<cytoscape.Core | null>(null);
     const svgGroupRef = useRef<SVGGElement | null>(null);
     const lastFilterKeyRef = useRef<string>("");
+    const isPointerDownRef = useRef<boolean>(false);
+    const prevSelectedNodeIdRef = useRef<string | null>(selectedNodeId);
     const [tooltip, setTooltip] = useState<HoverTooltip | null>(null);
     const [zoomPct, setZoomPct] = useState<number>(100);
 
     const onSelectRef = useRef(onSelectNode);
     const onToggleRef = useRef(onQuickToggleComplete);
     const evaluatedRef = useRef(evaluated);
+    const graphRef = useRef(graph);
+    const selectedNodeIdRef = useRef(selectedNodeId);
+    const includeSoftEdgesRef = useRef(includeSoftEdges);
+    const chapterPartitionRef = useRef(chapterPartition);
     onSelectRef.current = onSelectNode;
     onToggleRef.current = onQuickToggleComplete;
     evaluatedRef.current = evaluated;
+    graphRef.current = graph;
+    selectedNodeIdRef.current = selectedNodeId;
+    includeSoftEdgesRef.current = includeSoftEdges;
+    chapterPartitionRef.current = chapterPartition;
+
+    const applySelectedTaskChain = (cy: cytoscape.Core) => {
+      cy.batch(() => {
+        cy.elements()
+          .unselect()
+          .removeClass(
+            "selected-chain outside-selected-chain selected-lineage dimmed highlighted hover-peek",
+          );
+        const selId = selectedNodeIdRef.current;
+        const ev = evaluatedRef.current;
+        const g = graphRef.current;
+        if (!selId || !ev || !g) return;
+
+        const sel = cy.getElementById(toGraphNodeId(selId));
+        if (sel.length === 0) return;
+
+        sel.select();
+        const { nodeIds, edgeIds } = collectGraphTaskChainIds(ev, g, selId, {
+          includeSoftEdges: includeSoftEdgesRef.current,
+          chapterPartition: chapterPartitionRef.current,
+        });
+
+        cy.nodes().forEach((n) => {
+          if (nodeIds.has(n.id())) {
+            n.addClass("selected-chain");
+          } else {
+            n.addClass("outside-selected-chain");
+          }
+        });
+        cy.edges().forEach((e) => {
+          if (edgeIds.has(e.id())) {
+            e.addClass("selected-chain");
+          } else {
+            e.addClass("outside-selected-chain");
+          }
+        });
+      });
+    };
 
     const isSwimlane =
       layoutMode === "swimlane-track" || layoutMode === "swimlane-status";
@@ -797,7 +850,7 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
           {
             selector: ".crit-dim",
             style: {
-              opacity: 0.22,
+              opacity: 0.28,
             },
           },
           {
@@ -811,9 +864,28 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             } as never,
           },
           {
-            selector: ".chapter-dimmed",
+            selector: "node.chapter-dimmed",
             style: {
-              opacity: 0.16,
+              opacity: 0.38,
+            },
+          },
+          {
+            selector: "edge.chapter-dimmed",
+            style: {
+              opacity: 0.2,
+            },
+          },
+          // ── Hover preview (only active when no node is selected) ─────
+          {
+            selector: "node.dimmed",
+            style: {
+              opacity: 0.36,
+            },
+          },
+          {
+            selector: "edge.dimmed",
+            style: {
+              opacity: 0.18,
             },
           },
           {
@@ -831,28 +903,71 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               "z-index": 30,
             } as never,
           },
+          // ── Persistent Selected Task Chain (always stays lit!) ───────
           {
-            selector: "edge.selected-lineage",
+            selector: "node.outside-selected-chain",
             style: {
-              opacity: 0.95,
-              "text-opacity": 1,
-              width: 2.3,
-              "z-index": 25,
+              opacity: 0.44,
+            },
+          },
+          {
+            selector: "edge.outside-selected-chain",
+            style: {
+              opacity: 0.2,
+              "text-opacity": 0,
             } as never,
           },
           {
-            selector: ".dimmed",
+            selector: "node.selected-chain",
             style: {
-              opacity: 0.14,
-            },
+              opacity: 1,
+              "z-index": 26,
+            } as never,
+          },
+          {
+            selector: "node[kind='node'][activeFocus='no'][splice='no'].selected-chain",
+            style: {
+              "underlay-color": p.andEdge,
+              "underlay-padding": 4,
+              "underlay-opacity": 0.18,
+            } as never,
+          },
+          {
+            selector: "edge.selected-chain",
+            style: {
+              opacity: 0.96,
+              "text-opacity": 1,
+              width: 2.4,
+              "z-index": 26,
+            } as never,
+          },
+          // ── Hover peek on background nodes while a task chain is open ─
+          {
+            selector: "node.hover-peek",
+            style: {
+              opacity: 1,
+              "z-index": 32,
+            } as never,
+          },
+          {
+            selector: "edge.hover-peek",
+            style: {
+              opacity: 0.92,
+              "text-opacity": 1,
+              width: 2.4,
+              "z-index": 31,
+            } as never,
           },
           {
             selector: "node:selected",
             style: {
+              opacity: 1,
               "border-width": 3.5,
+              "border-color": p.focusBorder,
               "overlay-color": p.focusBorder,
-              "overlay-opacity": 0.14,
+              "overlay-opacity": 0.16,
               "overlay-padding": 5,
+              "z-index": 35,
             } as never,
           },
         ],
@@ -887,23 +1002,69 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
 
       cy.on("pan zoom resize", syncBackdropTransform);
 
-      // Restore selected visual highlight
-      if (selectedNodeId) {
-        const sel = cy.getElementById(toGraphNodeId(selectedNodeId));
-        if (sel.length > 0) {
-          sel.select();
-          sel.predecessors("edge").union(sel.outgoers("edge")).addClass("selected-lineage");
-        }
-      }
+      // Restore persistent selected task chain highlight
+      applySelectedTaskChain(cy);
 
-      // ── Hover: trace full causal upstream + direct downstream ────────
+      // Prevent hover-dim flicker while user is dragging/panning the canvas
+      const onPointerDown = () => {
+        isPointerDownRef.current = true;
+        cy.batch(() => {
+          cy.elements().removeClass("dimmed highlighted hover-peek");
+        });
+        setTooltip(null);
+      };
+      const onPointerUp = () => {
+        isPointerDownRef.current = false;
+      };
+      container.addEventListener("pointerdown", onPointerDown);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerUp);
+
+      // ── Hover: preview full task chain (or peek without dimming selected chain) ─
       cy.on("mouseover", "node", (evt) => {
+        if (isPointerDownRef.current) return;
         const node = evt.target;
-        const ancestors = node.predecessors();
-        const immediateDown = node.outgoers();
-        const lineage = node.union(ancestors).union(immediateDown);
-        cy.elements().not(lineage).addClass("dimmed");
-        lineage.addClass("highlighted");
+
+        if (selectedNodeIdRef.current) {
+          // A node is already selected: keep its entire task chain brightly open!
+          // Gently illuminate the hovered node so users can still inspect & switch tasks easily.
+          cy.batch(() => {
+            cy.elements().removeClass("hover-peek");
+            node.addClass("hover-peek");
+            node.connectedEdges().addClass("hover-peek");
+          });
+        } else if (
+          node.data("kind") === "node" &&
+          evaluatedRef.current &&
+          graphRef.current
+        ) {
+          const hoveredId = node.data("nodeId") as string;
+          const { nodeIds, edgeIds } = collectGraphTaskChainIds(
+            evaluatedRef.current,
+            graphRef.current,
+            hoveredId,
+            {
+              includeSoftEdges: includeSoftEdgesRef.current,
+              chapterPartition: chapterPartitionRef.current,
+            },
+          );
+          cy.batch(() => {
+            cy.elements().removeClass("dimmed highlighted");
+            cy.nodes().forEach((n) => {
+              n.addClass(nodeIds.has(n.id()) ? "highlighted" : "dimmed");
+            });
+            cy.edges().forEach((e) => {
+              e.addClass(edgeIds.has(e.id()) ? "highlighted" : "dimmed");
+            });
+          });
+        } else {
+          const lineage = node.union(node.predecessors()).union(node.successors());
+          cy.batch(() => {
+            cy.elements().removeClass("dimmed highlighted");
+            cy.elements().not(lineage).addClass("dimmed");
+            lineage.addClass("highlighted");
+          });
+        }
 
         if (node.data("kind") === "node") {
           const nid = node.data("nodeId") as string;
@@ -929,11 +1090,13 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       });
 
       cy.on("mouseout", "node", () => {
-        cy.elements().removeClass("dimmed highlighted");
+        cy.batch(() => {
+          cy.elements().removeClass("dimmed highlighted hover-peek");
+        });
         setTooltip(null);
       });
 
-      // ── Click: select node & illuminate its incident cables ──────────
+      // ── Click: select node & open its entire task chain ──────────────
       cy.on("tap", "node[kind='node']", (evt) => {
         const nodeId = evt.target.data("nodeId") as string;
         onSelectRef.current(nodeId);
@@ -962,6 +1125,9 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       ro.observe(container);
 
       return () => {
+        container.removeEventListener("pointerdown", onPointerDown);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerUp);
         ro.disconnect();
       };
     }, [graph, dark, layoutMode, calmCrossLane, swimlaneLayout, filterKey]);
@@ -1006,20 +1172,39 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       });
     }, [dimmedNodeIds, graph]);
 
-    // Sync selected node border & illuminate its cables
+    // Sync persistent selected node + full task chain highlight
     useEffect(() => {
       const cy = cyRef.current;
+      const wasNull = prevSelectedNodeIdRef.current === null;
+      prevSelectedNodeIdRef.current = selectedNodeId;
       if (!cy) return;
-      cy.elements().unselect().removeClass("selected-lineage");
-      if (selectedNodeId) {
-        const sel = cy.getElementById(toGraphNodeId(selectedNodeId));
-        if (sel.length > 0) {
-          sel.select();
-          sel.predecessors("edge").union(sel.outgoers("edge")).addClass("selected-lineage");
-        }
-      }
-    }, [selectedNodeId]);
 
+      applySelectedTaskChain(cy);
+
+      // If opening the right-hand NodeInspector drawer just covered the clicked node, nudge pan left
+      if (wasNull && selectedNodeId) {
+        requestAnimationFrame(() => {
+          const liveCy = cyRef.current;
+          if (!liveCy || selectedNodeIdRef.current !== selectedNodeId) return;
+          liveCy.resize();
+          const sel = liveCy.getElementById(toGraphNodeId(selectedNodeId));
+          if (sel.length > 0 && liveCy.width() > 260) {
+            const rx = sel.renderedPosition().x;
+            if (rx > liveCy.width() - 80) {
+              liveCy.animate({
+                panBy: { x: Math.max(-640, liveCy.width() - 150 - rx), y: 0 },
+                duration: 180,
+              });
+            }
+          }
+        });
+      }
+    }, [selectedNodeId, includeSoftEdges, chapterPartition, graph]);
+
+    const selectedTrackOfNode =
+      selectedNodeId && evaluated?.nodesById[selectedNodeId]
+        ? evaluated.nodesById[selectedNodeId]!.node.track
+        : null;
     const isEmpty = !graph || graph.nodes.length === 0;
 
     return (
@@ -1068,62 +1253,81 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               ))}
 
               {/* Swimlane horizontal bands + left header ribbons */}
-              {swimlaneLayout.lanes.map((lane) => (
-                <g key={`lane-${lane.id}`}>
-                  {/* Subtle tinted swimlane box */}
-                  <rect
-                    x={lane.leftX}
-                    y={lane.topY}
-                    width={lane.rightX - lane.leftX}
-                    height={lane.height}
-                    rx={12}
-                    fill={dark ? "rgba(255,255,255,0.025)" : "rgba(15,23,42,0.025)"}
-                    stroke={dark ? "rgba(148,163,184,0.16)" : "rgba(148,163,184,0.28)"}
-                    strokeWidth={1}
-                  />
-                  {/* Left color accent bar */}
-                  <rect
-                    x={lane.leftX}
-                    y={lane.topY}
-                    width={5}
-                    height={lane.height}
-                    rx={2.5}
-                    fill={lane.color}
-                    opacity={0.9}
-                  />
-                  {/* Lane header divider */}
-                  <line
-                    x1={lane.leftX + LAYOUT_CONSTANTS.LANE_HEADER_W}
-                    y1={lane.topY + 10}
-                    x2={lane.leftX + LAYOUT_CONSTANTS.LANE_HEADER_W}
-                    y2={lane.bottomY - 10}
-                    stroke={dark ? "rgba(148,163,184,0.14)" : "rgba(148,163,184,0.25)"}
-                    strokeWidth={1}
-                    strokeDasharray="3 4"
-                  />
-                  {/* Lane title */}
-                  <text
-                    x={lane.leftX + 18}
-                    y={lane.topY + lane.height / 2 - (lane.subtitle ? 6 : -5)}
-                    fontSize={14}
-                    fontWeight={700}
-                    fill={dark ? "#f1f5f9" : "#0f172a"}
-                  >
-                    {lane.label.length > 14 ? `${lane.label.slice(0, 13)}…` : lane.label}
-                  </text>
-                  {lane.subtitle && (
+              {swimlaneLayout.lanes.map((lane) => {
+                const isSelectedLane =
+                  layoutMode === "swimlane-track" && selectedTrackOfNode === lane.id;
+                return (
+                  <g key={`lane-${lane.id}`}>
+                    {/* Subtle tinted swimlane box */}
+                    <rect
+                      x={lane.leftX}
+                      y={lane.topY}
+                      width={lane.rightX - lane.leftX}
+                      height={lane.height}
+                      rx={12}
+                      fill={
+                        isSelectedLane
+                          ? dark
+                            ? "rgba(255,255,255,0.055)"
+                            : "rgba(79,70,229,0.055)"
+                          : dark
+                            ? "rgba(255,255,255,0.025)"
+                            : "rgba(15,23,42,0.025)"
+                      }
+                      stroke={
+                        isSelectedLane
+                          ? lane.color
+                          : dark
+                            ? "rgba(148,163,184,0.16)"
+                            : "rgba(148,163,184,0.28)"
+                      }
+                      strokeOpacity={isSelectedLane ? 0.55 : 1}
+                      strokeWidth={isSelectedLane ? 1.6 : 1}
+                    />
+                    {/* Left color accent bar */}
+                    <rect
+                      x={lane.leftX}
+                      y={lane.topY}
+                      width={isSelectedLane ? 6 : 5}
+                      height={lane.height}
+                      rx={2.5}
+                      fill={lane.color}
+                      opacity={isSelectedLane ? 1 : 0.9}
+                    />
+                    {/* Lane header divider */}
+                    <line
+                      x1={lane.leftX + LAYOUT_CONSTANTS.LANE_HEADER_W}
+                      y1={lane.topY + 10}
+                      x2={lane.leftX + LAYOUT_CONSTANTS.LANE_HEADER_W}
+                      y2={lane.bottomY - 10}
+                      stroke={dark ? "rgba(148,163,184,0.14)" : "rgba(148,163,184,0.25)"}
+                      strokeWidth={1}
+                      strokeDasharray="3 4"
+                    />
+                    {/* Lane title */}
                     <text
                       x={lane.leftX + 18}
-                      y={lane.topY + lane.height / 2 + 16}
-                      fontSize={12}
-                      fontWeight={600}
-                      fill={lane.color}
+                      y={lane.topY + lane.height / 2 - (lane.subtitle ? 6 : -5)}
+                      fontSize={14}
+                      fontWeight={700}
+                      fill={dark ? "#f1f5f9" : "#0f172a"}
                     >
-                      {lane.subtitle}
+                      {lane.label.length > 14 ? `${lane.label.slice(0, 13)}…` : lane.label}
                     </text>
-                  )}
-                </g>
-              ))}
+                    {lane.subtitle && (
+                      <text
+                        x={lane.leftX + 18}
+                        y={lane.topY + lane.height / 2 + 16}
+                        fontSize={12}
+                        fontWeight={600}
+                        fill={lane.color}
+                      >
+                        {lane.subtitle}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
             </g>
           </svg>
         )}

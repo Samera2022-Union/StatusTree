@@ -13,6 +13,8 @@ import {
   buildSingleFileHtmlPackage,
   buildStandaloneHtml,
   collectDeclaredFilePaths,
+  collectGraphTaskChainIds,
+  collectTaskChainNodeIds,
   computeChapterPartition,
   computeChapterVisibility,
   evaluateTree,
@@ -226,6 +228,96 @@ describe("GraphViewModel & Track Filtering", () => {
     expect(m1Node && m1Node.type === "node" && m1Node.external).toBe(true);
     const a1Node = auxFiltered.nodes.find((n) => n.type === "node" && n.nodeId === "a1");
     expect(a1Node && a1Node.type === "node" && a1Node.external).toBe(false);
+  });
+
+  it("collects full task chain (multi-hop upstream/downstream, same track, gates, and splice portals) without feedback explosion", () => {
+    const doc = makeDoc(
+      [
+        { id: "root", track: "main", title: "Root", status: "completed" },
+        { id: "m1", track: "main", title: "Main Sibling", status: "planned" },
+        {
+          id: "t1",
+          track: "taskA",
+          title: "Task A Step 1",
+          status: "completed",
+          depends_on: "root",
+        },
+        {
+          id: "t1-sib",
+          track: "taskA",
+          title: "Task A Parallel Sibling",
+          status: "planned",
+          depends_on: "root",
+        },
+        {
+          id: "t2",
+          track: "taskA",
+          title: "Task A Step 2",
+          status: "in_progress",
+          depends_on: "t1",
+          relations: [{ to: "root", type: "informs", label: "feedback" }],
+        },
+        {
+          id: "t3",
+          track: "taskB",
+          title: "Task B Merge",
+          status: "planned",
+          depends_on: ["t2", "other-branch"],
+        },
+        {
+          id: "t4",
+          track: "taskB",
+          title: "Task B Final",
+          status: "planned",
+          depends_on: "t3",
+        },
+        {
+          id: "other-branch",
+          track: "other",
+          title: "Unrelated Branch",
+          status: "completed",
+          depends_on: "root",
+        },
+        {
+          id: "other-leaf",
+          track: "other",
+          title: "Unrelated Leaf",
+          status: "planned",
+          depends_on: "other-branch",
+        },
+      ],
+      [
+        { id: "main", name: "Main", order: 0 },
+        { id: "taskA", name: "Task A", order: 1 },
+        { id: "taskB", name: "Task B", order: 2 },
+        { id: "other", name: "Other", order: 3 },
+      ],
+    );
+
+    const ev = evaluateTree(doc);
+    const graph = buildGraphViewModel(ev);
+
+    // Selecting t2 highlights: t2, upstream (t1, root), multi-hop downstream (t3, t4),
+    // and same-track sibling (t1-sib), while NOT leaking via feedback `informs -> root` into `other-branch` / `other-leaf` / `m1`!
+    const chainNodes = collectTaskChainNodeIds(ev, "t2");
+    expect([...chainNodes].sort()).toEqual(["root", "t1", "t1-sib", "t2", "t3", "t4"]);
+
+    const graphChain = collectGraphTaskChainIds(ev, graph, "t2");
+    expect(graphChain.nodeIds.has("n:t2")).toBe(true);
+    expect(graphChain.nodeIds.has("n:t4")).toBe(true);
+    expect(graphChain.nodeIds.has("n:t1-sib")).toBe(true);
+    expect(graphChain.nodeIds.has("n:other-branch")).toBe(false);
+    // The AND gate feeding `n:t3` connects `n:t2 -> g:0 -> n:t3`, so `g:0` MUST be in graphChain.nodeIds,
+    // while the edge `n:other-branch -> g:0` MUST NOT be in graphChain.edgeIds!
+    const andGate = graph.nodes.find((n) => n.type === "gate" && n.gateKind === "and");
+    expect(andGate).toBeDefined();
+    expect(graphChain.nodeIds.has(andGate!.id)).toBe(true);
+    const edgeFromT2 = graph.edges.find((e) => e.from === "n:t2" && e.to === andGate!.id);
+    const edgeFromOther = graph.edges.find(
+      (e) => e.from === "n:other-branch" && e.to === andGate!.id,
+    );
+    expect(graphChain.edgeIds.has(edgeFromT2!.id)).toBe(true);
+    expect(graphChain.edgeIds.has(edgeFromOther!.id)).toBe(false);
   });
 });
 

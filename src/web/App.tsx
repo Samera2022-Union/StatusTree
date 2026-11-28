@@ -47,7 +47,10 @@ import {
   computeChapterVisibility,
   type SingleHtmlChapterViewState,
 } from "../core/chapters.js";
-import { buildGraphViewModel } from "../core/graphView.js";
+import {
+  buildGraphViewModel,
+  collectTaskChainNodeIds,
+} from "../core/graphView.js";
 import { STATUSTREE_GITHUB_URL, STATUSTREE_HOMEPAGE_URL } from "../core/exporters.js";
 import type { DerivedState } from "../core/schema.js";
 
@@ -230,14 +233,58 @@ export function App() {
     return computeChapterVisibility(chapterPartition, chapterView);
   }, [chapterPartition, chapterView]);
 
+  const selectedTaskChainIds = useMemo(() => {
+    if (!data || !selectedNodeId) return null;
+    return collectTaskChainNodeIds(data.evaluated, selectedNodeId, {
+      includeSoftEdges,
+      chapterPartition,
+    });
+  }, [data, selectedNodeId, includeSoftEdges, chapterPartition]);
+
+  const effectiveAllowedKey = useMemo(() => {
+    if (!data || !chapterPartition?.hasSplicePoints || chapterVisibility.allowedNodeIds === null) {
+      return "__all__";
+    }
+    const merged = new Set(chapterVisibility.allowedNodeIds);
+    if (!multiHtmlCtx && selectedTaskChainIds) {
+      for (const id of selectedTaskChainIds) {
+        merged.add(id);
+      }
+    }
+    if (merged.size >= data.evaluated.orderedNodeIds.length) {
+      return "__all__";
+    }
+    return [...merged].sort().join(",");
+  }, [
+    data,
+    chapterPartition?.hasSplicePoints,
+    chapterVisibility.allowedNodeIds,
+    multiHtmlCtx,
+    selectedTaskChainIds,
+  ]);
+
+  const effectiveDimmedNodeIds = useMemo(() => {
+    if (!selectedTaskChainIds || chapterVisibility.dimmedNodeIds.size === 0) {
+      return chapterVisibility.dimmedNodeIds;
+    }
+    const next = new Set(chapterVisibility.dimmedNodeIds);
+    for (const id of selectedTaskChainIds) {
+      next.delete(id);
+    }
+    return next;
+  }, [chapterVisibility.dimmedNodeIds, selectedTaskChainIds]);
+
   const displayedGraph = useMemo(() => {
     if (!data) return null;
-    if (!chapterPartition?.hasSplicePoints) return data.graph;
+    if (!chapterPartition?.hasSplicePoints || effectiveAllowedKey === "__all__") {
+      return data.graph;
+    }
+    const allowedSet = new Set(effectiveAllowedKey ? effectiveAllowedKey.split(",") : []);
     return buildGraphViewModel(data.evaluated, {
       trackId: selectedTrackId,
       healthMode,
       includeSoftEdges,
-      allowedNodeIds: chapterVisibility.allowedNodeIds,
+      allowedNodeIds: allowedSet,
     });
   }, [
     data,
@@ -245,17 +292,67 @@ export function App() {
     selectedTrackId,
     healthMode,
     includeSoftEdges,
-    chapterVisibility.allowedNodeIds,
+    effectiveAllowedKey,
   ]);
+
+  const revealNodeChapterIfNeeded = useCallback(
+    (nodeId: string) => {
+      if (!multiHtmlCtx && chapterPartition?.hasSplicePoints) {
+        setChapterView((prev) => {
+          if (prev.mode !== "phased") return prev;
+          const openedCh = chapterPartition.chapterByAnchorNodeId[nodeId];
+          const nodeCh = chapterPartition.chapterIndexByNodeId[nodeId] ?? 0;
+          const desiredCh =
+            openedCh && prev.activeChapterIndex < openedCh.index
+              ? openedCh.index
+              : nodeCh;
+          const nextUpstream =
+            desiredCh > 0 && prev.upstreamVisibility === "hidden"
+              ? "dimmed"
+              : prev.upstreamVisibility;
+          if (
+            prev.activeChapterIndex === desiredCh &&
+            prev.upstreamVisibility === nextUpstream
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            activeChapterIndex: desiredCh,
+            upstreamVisibility: nextUpstream,
+          };
+        });
+      }
+    },
+    [multiHtmlCtx, chapterPartition],
+  );
+
+  const handleSelectNode = useCallback(
+    (nodeId: string | null) => {
+      setSelectedNodeId(nodeId);
+      if (nodeId) {
+        revealNodeChapterIfNeeded(nodeId);
+      }
+    },
+    [revealNodeChapterIfNeeded],
+  );
 
   const handleApplySpliceView = useCallback(
     (next: Partial<SingleHtmlChapterViewState>, focusNodes?: string[]) => {
       setChapterView((prev) => ({ ...prev, ...next }));
+      if (
+        next.activeChapterIndex !== undefined &&
+        focusNodes &&
+        selectedNodeId &&
+        !focusNodes.includes(selectedNodeId)
+      ) {
+        setSelectedNodeId(null);
+      }
       if (focusNodes && focusNodes.length > 0) {
         setTimeout(() => canvasRef.current?.focusChapterNodes(focusNodes), 90);
       }
     },
-    [],
+    [selectedNodeId],
   );
 
   const handleJumpToNode = useCallback(
@@ -265,21 +362,7 @@ export function App() {
       setSearchFocused(false);
       // If node is hidden by healthMode, disable healthMode so jump succeeds
       if (healthMode) setHealthMode(false);
-      // If node is hidden in another chapter (single-HTML / live mode), reveal its chapter!
-      if (
-        !multiHtmlCtx &&
-        chapterPartition?.hasSplicePoints &&
-        chapterVisibility.allowedNodeIds &&
-        !chapterVisibility.allowedNodeIds.has(nodeId)
-      ) {
-        const targetCh = chapterPartition.chapterIndexByNodeId[nodeId] ?? 0;
-        setChapterView((prev) => ({
-          ...prev,
-          mode: "phased",
-          activeChapterIndex: targetCh,
-          upstreamVisibility: prev.upstreamVisibility === "hidden" ? "dimmed" : prev.upstreamVisibility,
-        }));
-      }
+      revealNodeChapterIfNeeded(nodeId);
       // If node is outside current track filter, switch to all tracks
       const nv = data?.evaluated.nodesById[nodeId];
       if (selectedTrackId && nv && nv.node.track !== selectedTrackId) {
@@ -287,14 +370,7 @@ export function App() {
       }
       setTimeout(() => canvasRef.current?.focusNode(nodeId), 90);
     },
-    [
-      data,
-      healthMode,
-      selectedTrackId,
-      multiHtmlCtx,
-      chapterPartition,
-      chapterVisibility.allowedNodeIds,
-    ],
+    [data, healthMode, selectedTrackId, revealNodeChapterIfNeeded],
   );
 
   const handleQuickToggleComplete = useCallback(
@@ -316,7 +392,7 @@ export function App() {
     [embedded, load, showToast],
   );
 
-  const filterKey = `${selectedTrackId ?? "all"}|${healthMode}|${includeSoftEdges}|${layoutMode}|${chapterView.mode}|${chapterView.activeChapterIndex}|${chapterView.upstreamVisibility}|${chapterView.downstreamVisibility}`;
+  const filterKey = `${selectedTrackId ?? "all"}|${healthMode}|${includeSoftEdges}|${layoutMode}`;
   const openConflicts = useMemo(
     () => (data?.evaluated.doc.conflicts ?? []).filter((c) => c.status === "open"),
     [data],
@@ -776,14 +852,16 @@ export function App() {
             ref={canvasRef}
             graph={displayedGraph}
             evaluated={data?.evaluated ?? null}
+            chapterPartition={chapterPartition}
             dark={dark}
             layoutMode={layoutMode}
             calmCrossLane={calmCrossLane}
+            includeSoftEdges={includeSoftEdges}
             selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
+            onSelectNode={handleSelectNode}
             onQuickToggleComplete={handleQuickToggleComplete}
             highlightCriticalPath={highlightCriticalPath}
-            dimmedNodeIds={chapterVisibility.dimmedNodeIds}
+            dimmedNodeIds={effectiveDimmedNodeIds}
             filterKey={filterKey}
           />
         </div>
