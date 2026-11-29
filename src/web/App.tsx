@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Bell,
   Bot,
   Cable,
@@ -18,6 +19,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  X,
 } from "lucide-react";
 import {
   fetchState,
@@ -98,7 +100,9 @@ export function App() {
   const [showChangeFeed, setShowChangeFeed] = useState(false);
   const [recentChanges, setRecentChanges] = useState<TreeDiffEvent[]>([]);
   const [unreadChanges, setUnreadChanges] = useState(0);
+  const [activeDiffBanner, setActiveDiffBanner] = useState<TreeDiffEvent | null>(null);
   const [highlightedChangeIds, setHighlightedChangeIds] = useState<Set<string>>(() => new Set());
+  const seenDiffIdsRef = useRef<Set<string>>(new Set());
   const [conflictModalId, setConflictModalId] = useState<string | null | false>(false);
   const [previewContent, setPreviewContent] = useState<NormalizedContentItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -158,15 +162,33 @@ export function App() {
       setData(state);
       if (state.recentChanges && state.recentChanges.length > 0) {
         setRecentChanges(state.recentChanges);
+        const latest = state.recentChanges[0]!;
+        if (!seenDiffIdsRef.current.has(latest.id)) {
+          for (const ch of state.recentChanges) seenDiffIdsRef.current.add(ch.id);
+          setActiveDiffBanner(latest);
+          setUnreadChanges((n) => Math.max(n, 1));
+          if (latest.changedNodeIds.length > 0) {
+            setHighlightedChangeIds(new Set(latest.changedNodeIds));
+          }
+        }
       }
       setError(null);
-      if (state.evaluated.doc.project.name) {
-        document.title = `StatusTree — ${state.evaluated.doc.project.name}`;
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [selectedTrackId, healthMode, includeSoftEdges]);
+
+  // Keep browser tab title synced with unread change alerts
+  useEffect(() => {
+    const projectName = data?.evaluated.doc.project.name;
+    if (!projectName) return;
+    if (unreadChanges > 0) {
+      const icon = activeDiffBanner?.severity === "alert" ? "🔴" : "🔔";
+      document.title = `${icon} (${unreadChanges}) 新变动 — StatusTree · ${projectName}`;
+    } else {
+      document.title = `StatusTree — ${projectName}`;
+    }
+  }, [data?.evaluated.doc.project.name, unreadChanges, activeDiffBanner?.severity]);
 
   useEffect(() => {
     void load();
@@ -180,15 +202,16 @@ export function App() {
       },
       (isUp) => setConnected(isUp),
       (diff) => {
+        seenDiffIdsRef.current.add(diff.id);
         setRecentChanges((prev) => [diff, ...prev.filter((x) => x.id !== diff.id)].slice(0, 50));
         setUnreadChanges((n) => n + 1);
+        setActiveDiffBanner(diff);
         if (diff.changedNodeIds.length > 0) {
           setHighlightedChangeIds(new Set(diff.changedNodeIds));
         }
-        showToast(`🔔 ${diff.headline}`);
       },
     );
-  }, [load, showToast]);
+  }, [load]);
 
   // Global keyboard shortcuts (Ctrl+F, Esc)
   useEffect(() => {
@@ -920,6 +943,130 @@ export function App() {
             recentlyChangedNodeIds={highlightedChangeIds}
             filterKey={filterKey}
           />
+
+          {/* Persistent Live Change Alert Card (stays visible until dismissed or inspected) */}
+          {activeDiffBanner && !embedded && (
+            <div
+              data-testid="live-diff-banner"
+              className={`absolute bottom-14 right-3 z-30 w-[340px] max-w-[calc(100%-24px)] rounded-xl bg-[var(--surface)]/95 backdrop-blur border shadow-2xl p-3 space-y-2 text-xs ${
+                activeDiffBanner.severity === "alert"
+                  ? "border-rose-500/60"
+                  : activeDiffBanner.severity === "milestone"
+                    ? "border-emerald-500/55"
+                    : "border-cyan-400/60"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                <span
+                  className={`mt-1 w-2 h-2 rounded-full shrink-0 animate-pulse ${
+                    activeDiffBanner.severity === "alert"
+                      ? "bg-rose-400"
+                      : activeDiffBanner.severity === "milestone"
+                        ? "bg-emerald-400"
+                        : "bg-cyan-400"
+                  }`}
+                />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                        activeDiffBanner.severity === "alert"
+                          ? "bg-rose-500/20 text-rose-300"
+                          : activeDiffBanner.severity === "milestone"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-cyan-500/20 text-cyan-300"
+                      }`}
+                    >
+                      {activeDiffBanner.severity === "alert"
+                        ? "进展告警"
+                        : activeDiffBanner.severity === "milestone"
+                          ? "最新进展变动"
+                          : "检测到内容更新"}
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--muted)]">
+                      {new Date(activeDiffBanner.timestamp).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-[var(--text)] leading-snug">
+                    {activeDiffBanner.headline}
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    setActiveDiffBanner(null);
+                    setUnreadChanges(0);
+                  }}
+                  title="关闭提醒"
+                  className="p-0.5 rounded hover:bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--text)] shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {activeDiffBanner.nodeChanges.length > 0 && (
+                <div className="space-y-1 max-h-36 overflow-y-auto">
+                  {activeDiffBanner.nodeChanges.slice(0, 3).map((nc) => (
+                    <button
+                      key={`banner-${nc.nodeId}`}
+                      disabled={nc.changeType === "removed"}
+                      onClick={() => {
+                        if (nc.changeType !== "removed") {
+                          handleJumpToNode(nc.nodeId);
+                          setUnreadChanges(0);
+                        }
+                      }}
+                      className={`w-full text-left px-2 py-1.5 rounded-lg bg-[var(--bg)]/80 border border-[var(--border)] flex items-center gap-1.5 transition-colors ${
+                        nc.changeType !== "removed"
+                          ? "hover:border-cyan-400/60 cursor-pointer"
+                          : "opacity-75 cursor-default"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-[var(--text)] truncate">{nc.title}</div>
+                        <div className="text-[10px] text-[var(--muted)] truncate">
+                          {nc.headline}
+                        </div>
+                      </div>
+                      {nc.changeType !== "removed" && (
+                        <ArrowUpRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      )}
+                    </button>
+                  ))}
+                  {activeDiffBanner.nodeChanges.length > 3 && (
+                    <div className="text-[10px] text-[var(--muted)] px-1">
+                      … 还有 {activeDiffBanner.nodeChanges.length - 3} 个变动节点
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <button
+                  onClick={() => {
+                    setShowChangeFeed(true);
+                    setUnreadChanges(0);
+                  }}
+                  className="text-[11px] font-medium text-cyan-300 hover:underline"
+                >
+                  查看全部变动记录 ({recentChanges.length})
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveDiffBanner(null);
+                    setHighlightedChangeIds(new Set());
+                    setUnreadChanges(0);
+                  }}
+                  className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+                >
+                  知道了
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {data && selectedNodeId && data.evaluated.nodesById[selectedNodeId] && (
