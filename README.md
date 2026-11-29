@@ -114,8 +114,12 @@ st serve examples/engineering-template.statustree.yaml
 # 初始化科研模板（默认，也支持 --template engineering 或 --template basic）
 st init /path/to/your/project --name "我的研究课题" --template research
 
-# 启动实时可视化服务（自动监听文件变更并 SSE 实时刷新）
+# 启动实时可视化服务（自动监听文件变更并 SSE 实时刷新 + 变更动态高亮）
 st serve /path/to/your/project/statustree.yaml
+
+# 或启动本地监视客户端：盯住任意导出 HTML 快照或 statustree.yaml，变动时发桌面通知 + 终端/看板 Diff
+st watch progress-inline.html            # 监视导出 HTML（接收端零侵入，无需改原文件）
+st watch statustree.yaml --no-web        # 纯终端彩色变更流 + 系统桌面弹窗提醒
 ```
 
 ---

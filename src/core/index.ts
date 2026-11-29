@@ -11,3 +11,5 @@ export * from "./conflicts.js";
 export * from "./concurrencyIo.js";
 export * from "./zip.js";
 export * from "./io.js";
+export * from "./diff.js";
+export * from "./watch.js";

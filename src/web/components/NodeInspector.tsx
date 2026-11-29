@@ -71,6 +71,7 @@ interface NodeInspectorProps {
   onOpenConflict?: (conflictId: string) => void;
   onMutated: () => void;
   onToast: (msg: string) => void;
+  readOnlyMode?: boolean;
   width?: number;
 }
 
@@ -297,10 +298,11 @@ export function NodeInspector({
   onOpenConflict,
   onMutated,
   onToast,
+  readOnlyMode = false,
   width = 440,
 }: NodeInspectorProps) {
   const nv = evaluated.nodesById[nodeId];
-  const readOnly = isEmbeddedMode();
+  const readOnly = isEmbeddedMode() || readOnlyMode;
   const projectId = evaluated.doc.project.id;
 
   // Strictly separated 3-tab workflow: 1. 展示 (View), 2. 建议 (Review), 3. 编辑/反哺 (Agent)

@@ -15,6 +15,7 @@
  * - `st export`       Export Mermaid, Markdown report, Standalone HTML, or JSON
  * - `st sync-doc`     Auto-sync live progress block into AGENTS.md / CLAUDE.md / PROGRESS.md
  * - `st serve`        Launch interactive live-reloading Topology Web UI
+ * - `st watch`        Monitor an exported HTML or statustree.yaml for live semantic progress changes
  * - `st mcp`          Run Model Context Protocol (MCP) stdio server
  */
 
@@ -35,10 +36,13 @@ import {
   exportSvg,
   findWebDistDir,
   formatBriefingMarkdown,
+  formatDiffTerminal,
   generateAiConflictMerge,
+  isHtmlTreeFile,
   loadAndEvaluateTree,
   loadInlinedWebBundle,
   loadTreeDoc,
+  loadTreeSnapshotFromFile,
   mutateTreeConcurrently,
   parseDepExprString,
   parseStatusTreeDoc,
@@ -49,6 +53,7 @@ import {
   resolveTreeFilePath,
   saveTreeDoc,
   setFocusNode,
+  startTreeWatcher,
   withTreeLock,
   writeBundleDirectory,
   writeMultiHtmlDirectory,
@@ -917,6 +922,101 @@ program
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
   });
+
+// ── watch (Live HTML / YAML Progress Monitor Client) ────────────────────────
+program
+  .command("watch [file]")
+  .description(
+    "Watch an exported StatusTree .html snapshot (or statustree.yaml) and alert immediately on semantic progress changes",
+  )
+  .option("--no-notify", "Disable native OS desktop notifications")
+  .option("--no-web", "Terminal & desktop notifications only (skip local Web monitor UI)")
+  .option("-p, --port <port>", "Local Web monitor UI port", "4312")
+  .option("--host <host>", "Bind host for local Web monitor UI", "127.0.0.1")
+  .option("--json", "Stream structured TreeDiffEvent objects as NDJSON lines")
+  .action(
+    async (
+      file: string | undefined,
+      opts: {
+        notify: boolean;
+        web: boolean;
+        port: string;
+        host: string;
+        json?: boolean;
+      },
+    ) => {
+      const targetPath =
+        file && isHtmlTreeFile(file) ? path.resolve(file) : resolveTreeFilePath(file);
+      if (!fs.existsSync(targetPath)) {
+        throw new Error(`Watched file not found: ${targetPath}`);
+      }
+
+      const initial = loadTreeSnapshotFromFile(targetPath);
+      const st = initial.evaluated.stats;
+      const pct = Math.round(st.completionRatio * 100);
+      const sourceLabel = initial.sourceType === "html" ? "HTML 快照 (只读监视)" : "YAML 进度图";
+
+      const onDiff = (event: Parameters<typeof formatDiffTerminal>[0]) => {
+        if (opts.json) {
+          console.log(JSON.stringify(event));
+        } else {
+          console.log(formatDiffTerminal(event, { color: Boolean(process.stdout.isTTY) }));
+          console.log("");
+        }
+      };
+
+      const onWatchError = (err: Error) => {
+        if (!opts.json) {
+          console.error(`[watch] 读取或解析暂态错误（等待下次写入）: ${err.message}`);
+        }
+      };
+
+      let closeFn: () => Promise<void>;
+      let webUrl: string | null = null;
+
+      if (opts.web) {
+        const srv = await startStatusTreeServer({
+          treeFilePath: targetPath,
+          port: Number(opts.port),
+          host: opts.host,
+          watchMode: true,
+          notify: opts.notify,
+          onDiff,
+          onWatchError,
+        });
+        webUrl = srv.url;
+        closeFn = srv.close;
+      } else {
+        const watcher = await startTreeWatcher({
+          filePath: targetPath,
+          notify: opts.notify,
+          onDiff,
+          onError: onWatchError,
+        });
+        closeFn = watcher.close;
+      }
+
+      if (!opts.json) {
+        console.log(`👁  StatusTree Watch — ${initial.evaluated.doc.project.name}`);
+        console.log(`   目标文件: ${targetPath} [${sourceLabel}]`);
+        console.log(
+          `   当前进度: ${st.counts.completed}/${st.total} (${pct}%) · 进行中 ${st.counts.in_progress} · 已暂停 ${st.counts.suspended} · 待确认 ${st.counts.waiting_review} · 停点 ${st.counts.stopped}`,
+        );
+        console.log(`   桌面通知: ${opts.notify ? "已开启" : "已关闭"}`);
+        if (webUrl) {
+          console.log(`   实时看板: ${webUrl}`);
+        }
+        console.log("   正在监听文件改动，检测到进展变化将立即提醒（Ctrl+C 退出）...\n");
+      }
+
+      const shutdown = async () => {
+        await closeFn();
+        process.exit(0);
+      };
+      process.on("SIGINT", shutdown);
+      process.on("SIGTERM", shutdown);
+    },
+  );
 
 // ── mcp ─────────────────────────────────────────────────────────────────────
 program

@@ -45,6 +45,7 @@ interface TopologyCanvasProps {
   onQuickToggleComplete?: (nodeId: string, currentState: DerivedState) => void;
   highlightCriticalPath: boolean;
   dimmedNodeIds?: Set<string>;
+  recentlyChangedNodeIds?: Set<string>;
   filterKey: string;
 }
 
@@ -173,6 +174,7 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       onQuickToggleComplete,
       highlightCriticalPath,
       dimmedNodeIds,
+      recentlyChangedNodeIds,
       filterKey,
     },
     ref,
@@ -978,6 +980,17 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             } as never,
           },
           {
+            selector: "node.recently-changed",
+            style: {
+              "border-color": "#22d3ee",
+              "border-width": 3.5,
+              "underlay-color": "#22d3ee",
+              "underlay-padding": 8,
+              "underlay-opacity": 0.36,
+              "z-index": 34,
+            } as never,
+          },
+          {
             selector: "node:selected",
             style: {
               opacity: 1,
@@ -1190,6 +1203,20 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
         }
       });
     }, [dimmedNodeIds, graph]);
+
+    // Update recently-changed highlight ring without tearing down Cytoscape
+    useEffect(() => {
+      const cy = cyRef.current;
+      if (!cy) return;
+      cy.nodes().removeClass("recently-changed");
+      if (!recentlyChangedNodeIds || recentlyChangedNodeIds.size === 0) return;
+      for (const nid of recentlyChangedNodeIds) {
+        const el = cy.getElementById(toGraphNodeId(nid));
+        if (el.length > 0) {
+          el.addClass("recently-changed");
+        }
+      }
+    }, [recentlyChangedNodeIds, graph]);
 
     // Sync persistent selected node + full task chain highlight
     useEffect(() => {

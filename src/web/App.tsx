@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bell,
   Bot,
   Cable,
   Flame,
@@ -27,6 +28,7 @@ import {
   type NormalizedContentItem,
   type ServerStateResponse,
   type SpliceVisibilityMode,
+  type TreeDiffEvent,
 } from "./api.js";
 import {
   TopologyCanvas,
@@ -41,6 +43,7 @@ import { ArtifactPreviewModal } from "./components/ArtifactPreviewModal.js";
 import { ExportMenu } from "./components/ExportMenu.js";
 import { SettingsModal } from "./components/SettingsModal.js";
 import { ConflictResolverModal } from "./components/ConflictResolverModal.js";
+import { ChangeFeedPanel } from "./components/ChangeFeedPanel.js";
 import { resolveSettings } from "../core/conflicts.js";
 import {
   computeChapterPartition,
@@ -92,6 +95,10 @@ export function App() {
   const [showBriefingModal, setShowBriefingModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showChangeFeed, setShowChangeFeed] = useState(false);
+  const [recentChanges, setRecentChanges] = useState<TreeDiffEvent[]>([]);
+  const [unreadChanges, setUnreadChanges] = useState(0);
+  const [highlightedChangeIds, setHighlightedChangeIds] = useState<Set<string>>(() => new Set());
   const [conflictModalId, setConflictModalId] = useState<string | null | false>(false);
   const [previewContent, setPreviewContent] = useState<NormalizedContentItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -101,6 +108,7 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
 
   const embedded = isEmbeddedMode();
+  const isReadOnly = embedded || Boolean(data?.readOnly);
   const multiHtmlCtx = getMultiHtmlContext();
 
   // Single-HTML / Live Phased Splice View State
@@ -148,6 +156,9 @@ export function App() {
         includeSoftEdges,
       });
       setData(state);
+      if (state.recentChanges && state.recentChanges.length > 0) {
+        setRecentChanges(state.recentChanges);
+      }
       setError(null);
       if (state.evaluated.doc.project.name) {
         document.title = `StatusTree — ${state.evaluated.doc.project.name}`;
@@ -161,15 +172,23 @@ export function App() {
     void load();
   }, [load]);
 
-  // Live SSE reload when statustree.yaml is edited by an AI agent or CLI
+  // Live SSE reload & semantic diff alerts when statustree.yaml or watched HTML changes
   useEffect(() => {
     return subscribeEvents(
       () => {
         void load();
       },
       (isUp) => setConnected(isUp),
+      (diff) => {
+        setRecentChanges((prev) => [diff, ...prev.filter((x) => x.id !== diff.id)].slice(0, 50));
+        setUnreadChanges((n) => n + 1);
+        if (diff.changedNodeIds.length > 0) {
+          setHighlightedChangeIds(new Set(diff.changedNodeIds));
+        }
+        showToast(`🔔 ${diff.headline}`);
+      },
     );
-  }, [load]);
+  }, [load, showToast]);
 
   // Global keyboard shortcuts (Ctrl+F, Esc)
   useEffect(() => {
@@ -179,6 +198,7 @@ export function App() {
         searchInputRef.current?.focus();
       } else if (e.key === "Escape") {
         if (previewContent) setPreviewContent(null);
+        else if (showChangeFeed) setShowChangeFeed(false);
         else if (conflictModalId !== false) setConflictModalId(false);
         else if (showSettingsModal) setShowSettingsModal(false);
         else if (showAddModal) setShowAddModal(false);
@@ -195,6 +215,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     previewContent,
+    showChangeFeed,
     conflictModalId,
     showSettingsModal,
     showAddModal,
@@ -375,7 +396,7 @@ export function App() {
 
   const handleQuickToggleComplete = useCallback(
     async (nodeId: string, currentState: DerivedState) => {
-      if (embedded) return;
+      if (isReadOnly) return;
       try {
         const nextStatus =
           currentState === "completed" || currentState === "suspended"
@@ -394,7 +415,7 @@ export function App() {
         showToast(`操作失败: ${e instanceof Error ? e.message : String(e)}`);
       }
     },
-    [embedded, load, showToast],
+    [isReadOnly, load, showToast],
   );
 
   const filterKey = `${selectedTrackId ?? "all"}|${healthMode}|${includeSoftEdges}|${layoutMode}`;
@@ -514,9 +535,13 @@ export function App() {
                 />
                 {embedded
                   ? "交互快照"
-                  : connected
-                    ? `Live #${data.evaluated.doc.revision}`
-                    : "连接中"}
+                  : data.watchMode && data.sourceType === "html"
+                    ? connected
+                      ? "👁 监视 HTML"
+                      : "连接中"
+                    : connected
+                      ? `Live #${data.evaluated.doc.revision}`
+                      : "连接中"}
               </span>
             </>
           )}
@@ -624,7 +649,7 @@ export function App() {
 
           <span className="h-4 w-px bg-[var(--border)] mx-0.5 shrink-0" />
 
-          {!embedded && openConflicts.length > 0 && (
+          {!isReadOnly && openConflicts.length > 0 && (
             <button
               onClick={() => setConflictModalId(openConflicts[0]!.id)}
               title="存在多 Agent 并发修改冲突，点击打开冲突合并器"
@@ -636,6 +661,31 @@ export function App() {
           )}
 
           {!embedded && (
+            <button
+              onClick={() => {
+                setShowChangeFeed(true);
+                setUnreadChanges(0);
+              }}
+              title="查看实时文件变动与语义进展 Diff 时间线"
+              className={`relative flex items-center gap-1 px-2.5 py-1 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors ${
+                unreadChanges > 0
+                  ? "bg-cyan-500/18 border-cyan-400/60 text-cyan-200 font-medium"
+                  : highlightedChangeIds.size > 0
+                    ? "bg-cyan-500/10 border-cyan-500/40 text-cyan-300"
+                    : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)]"
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              <span>变更动态</span>
+              {unreadChanges > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-cyan-400 text-slate-950 font-mono text-[10px] font-bold">
+                  {unreadChanges}
+                </span>
+              )}
+            </button>
+          )}
+
+          {!isReadOnly && (
             <button
               onClick={() => setShowAddModal(true)}
               className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs border border-[var(--border)] hover:border-[var(--accent)] text-[var(--text)] whitespace-nowrap shrink-0 transition-colors"
@@ -667,7 +717,7 @@ export function App() {
             onToast={showToast}
           />
 
-          {!embedded && (
+          {!isReadOnly && (
             <button
               onClick={() => setShowSettingsModal(true)}
               title="设置（默认导出方式、多 Agent 冲突协调者、AI 模型供应商）"
@@ -867,6 +917,7 @@ export function App() {
             onQuickToggleComplete={handleQuickToggleComplete}
             highlightCriticalPath={highlightCriticalPath}
             dimmedNodeIds={effectiveDimmedNodeIds}
+            recentlyChangedNodeIds={highlightedChangeIds}
             filterKey={filterKey}
           />
         </div>
@@ -905,6 +956,7 @@ export function App() {
               onOpenConflict={(conflictId) => setConflictModalId(conflictId)}
               onMutated={() => void load()}
               onToast={showToast}
+              readOnlyMode={Boolean(data.readOnly)}
               width={inspectorWidth}
             />
           </>
@@ -969,6 +1021,24 @@ export function App() {
           onResolved={() => void load()}
           onOpenSettings={() => setShowSettingsModal(true)}
           onToast={showToast}
+        />
+      )}
+
+      {showChangeFeed && (
+        <ChangeFeedPanel
+          changes={recentChanges}
+          watchMode={data?.watchMode}
+          sourceType={data?.sourceType}
+          filePath={data?.filePath}
+          highlightedCount={highlightedChangeIds.size}
+          onHighlightNodes={(ids) => {
+            setHighlightedChangeIds(new Set(ids));
+            setShowChangeFeed(false);
+            if (ids[0]) canvasRef.current?.focusNode(ids[0]);
+          }}
+          onClearHighlight={() => setHighlightedChangeIds(new Set())}
+          onJumpToNode={handleJumpToNode}
+          onClose={() => setShowChangeFeed(false)}
         />
       )}
     </div>

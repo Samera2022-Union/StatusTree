@@ -31,6 +31,12 @@ import type {
 } from "../core/exporters.js";
 import { buildGraphViewModel } from "../core/graphView.js";
 import { buildAgentBriefing, formatBriefingMarkdown } from "../core/context.js";
+import type {
+  DiffSeverity,
+  FieldChange,
+  NodeDiffEntry,
+  TreeDiffEvent,
+} from "../core/diff.js";
 
 export interface ProviderSecretStatus {
   hasSecret: boolean;
@@ -67,11 +73,19 @@ export type {
   SplicePointConfig,
   SpliceVisibilityMode,
   StatusTreeSettings,
+  DiffSeverity,
+  FieldChange,
+  NodeDiffEntry,
+  TreeDiffEvent,
 };
 
 export interface ServerStateResponse {
   filePath?: string;
   rootDir?: string;
+  watchMode?: boolean;
+  readOnly?: boolean;
+  sourceType?: "html" | "yaml";
+  recentChanges?: TreeDiffEvent[];
   evaluated: EvalTree;
   graph: GVM;
   briefing: Briefing;
@@ -514,6 +528,7 @@ export async function deleteNodeApi(
 export function subscribeEvents(
   onUpdate: () => void,
   onStatus?: (connected: boolean) => void,
+  onDiff?: (diff: TreeDiffEvent) => void,
 ): () => void {
   if (isEmbeddedMode()) {
     onStatus?.(false);
@@ -522,6 +537,14 @@ export function subscribeEvents(
   const es = new EventSource("/api/events");
   es.addEventListener("connected", () => onStatus?.(true));
   es.addEventListener("update", () => onUpdate());
+  es.addEventListener("diff", (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent<string>).data) as TreeDiffEvent;
+      onDiff?.(parsed);
+    } catch {
+      // ignore malformed event
+    }
+  });
   es.onerror = () => onStatus?.(false);
   return () => es.close();
 }

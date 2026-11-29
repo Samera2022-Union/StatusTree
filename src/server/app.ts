@@ -11,7 +11,6 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import chokidar from "chokidar";
 import {
   addNode,
   addTrack,
@@ -33,6 +32,7 @@ import {
   inferContentKind,
   inferMimeType,
   isBinaryMediaKind,
+  isHtmlTreeFile,
   loadAndEvaluateTree,
   loadTreeDoc,
   mutateTreeConcurrently,
@@ -45,11 +45,14 @@ import {
   saveTreeDoc,
   setFocusNode,
   setLocalProviderApiKey,
+  startTreeWatcher,
   testAiProviderConnection,
   updateSettings,
   withTreeLock,
   type ContextBudget,
+  type LoadedTreeSnapshot,
   type StatusTreeSettings,
+  type TreeDiffEvent,
   type UpdateNodePatch,
 } from "../core/index.js";
 
@@ -90,11 +93,16 @@ export interface StartServerOptions {
   treeFilePath: string;
   port?: number;
   host?: string;
+  watchMode?: boolean;
+  notify?: boolean;
+  onDiff?: (event: TreeDiffEvent, snapshot: LoadedTreeSnapshot) => void;
+  onWatchError?: (err: Error) => void;
 }
 
 export interface RunningServer {
   url: string;
   port: number;
+  sourceType: "html" | "yaml";
   close: () => Promise<void>;
 }
 
@@ -105,11 +113,14 @@ export async function startStatusTreeServer(
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 4310;
   const webDistDir = findWebDistDir(import.meta.url);
+  const htmlSource = isHtmlTreeFile(treeFilePath);
+  const watchMode = Boolean(options.watchMode || htmlSource);
+  const readOnly = htmlSource;
 
   const sseClients = new Set<http.ServerResponse>();
 
-  const broadcastUpdate = (reason: string) => {
-    const payload = `event: update\ndata: ${JSON.stringify({ reason, ts: Date.now() })}\n\n`;
+  const broadcastSse = (eventName: string, data: unknown) => {
+    const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const client of sseClients) {
       try {
         client.write(payload);
@@ -119,19 +130,47 @@ export async function startStatusTreeServer(
     }
   };
 
-  // Watch the tree YAML/JSON file for external changes (AI agents, git checkout, editor)
-  const watcher = chokidar.watch(treeFilePath, {
-    ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 120, pollInterval: 50 },
+  const broadcastUpdate = (reason: string) => {
+    broadcastSse("update", { reason, ts: Date.now() });
+  };
+
+  // Watch the tree YAML/JSON or exported HTML file for external changes & compute semantic diffs
+  const watcher = await startTreeWatcher({
+    filePath: treeFilePath,
+    notify: options.notify ?? false,
+    onDiff: (diff, snapshot) => {
+      broadcastSse("diff", diff);
+      broadcastUpdate("file_changed");
+      options.onDiff?.(diff, snapshot);
+    },
+    onError: (err) => {
+      options.onWatchError?.(err);
+    },
   });
-  watcher.on("change", () => broadcastUpdate("file_changed"));
-  watcher.on("add", () => broadcastUpdate("file_added"));
+
+  const loadCurrentEvaluated = () => {
+    if (htmlSource) {
+      const snap = watcher.getCurrentSnapshot();
+      return { evaluated: snap.evaluated, rootDir: snap.rootDir };
+    }
+    const { evaluated, rootDir } = loadAndEvaluateTree(treeFilePath, {
+      checkArtifacts: true,
+    });
+    recordRevisionSnapshot(treeFilePath, evaluated.doc);
+    return { evaluated, rootDir };
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? `${host}:${port}`}`);
       const pathname = decodeURIComponent(url.pathname);
       const method = req.method ?? "GET";
+
+      if (readOnly && method !== "GET" && pathname.startsWith("/api/")) {
+        return sendJson(res, 403, {
+          error: "当前处于 HTML 实时监视模式（只读），不支持直接修改节点。",
+        });
+      }
 
       // ── SSE stream ──────────────────────────────────────────────────
       if (method === "GET" && pathname === "/api/events") {
@@ -140,7 +179,9 @@ export async function startStatusTreeServer(
           "Cache-Control": "no-cache",
           Connection: "keep-alive",
         });
-        res.write(`event: connected\ndata: ${JSON.stringify({ filePath: treeFilePath })}\n\n`);
+        res.write(
+          `event: connected\ndata: ${JSON.stringify({ filePath: treeFilePath, watchMode, sourceType: htmlSource ? "html" : "yaml" })}\n\n`,
+        );
         sseClients.add(res);
         const heartbeat = setInterval(() => {
           try {
@@ -157,12 +198,18 @@ export async function startStatusTreeServer(
         return;
       }
 
+      // ── GET /api/changes ────────────────────────────────────────────
+      if (method === "GET" && pathname === "/api/changes") {
+        return sendJson(res, 200, {
+          watchMode,
+          sourceType: htmlSource ? "html" : "yaml",
+          changes: watcher.getHistory(),
+        });
+      }
+
       // ── GET /api/state ──────────────────────────────────────────────
       if (method === "GET" && pathname === "/api/state") {
-        const { evaluated, rootDir } = loadAndEvaluateTree(treeFilePath, {
-          checkArtifacts: true,
-        });
-        recordRevisionSnapshot(treeFilePath, evaluated.doc);
+        const { evaluated, rootDir } = loadCurrentEvaluated();
         const trackId = url.searchParams.get("trackId") || null;
         const healthMode = url.searchParams.get("healthMode") === "true";
         const includeSoftEdges = url.searchParams.get("includeSoftEdges") !== "false";
@@ -186,6 +233,10 @@ export async function startStatusTreeServer(
         return sendJson(res, 200, {
           filePath: treeFilePath,
           rootDir,
+          watchMode,
+          readOnly,
+          sourceType: htmlSource ? "html" : "yaml",
+          recentChanges: watcher.getHistory(),
           evaluated,
           graph,
           briefing,
@@ -198,7 +249,7 @@ export async function startStatusTreeServer(
 
       // ── GET /api/briefing ───────────────────────────────────────────
       if (method === "GET" && pathname === "/api/briefing") {
-        const { evaluated } = loadAndEvaluateTree(treeFilePath, { checkArtifacts: true });
+        const { evaluated } = loadCurrentEvaluated();
         const focusNodeId = url.searchParams.get("node") || undefined;
         const trackId = url.searchParams.get("track") || undefined;
         const budgetRaw = url.searchParams.get("budget");
@@ -452,6 +503,11 @@ export async function startStatusTreeServer(
 
       // ── GET /api/artifact?path=... (whitelisted artifacts & contents, supports Range video/audio) ─
       if (method === "GET" && pathname === "/api/artifact") {
+        if (htmlSource) {
+          return sendJson(res, 404, {
+            error: "HTML watch mode does not serve arbitrary local files; open the exported HTML directly for embedded media.",
+          });
+        }
         const requested = url.searchParams.get("path") ?? "";
         const { doc, rootDir } = loadAndEvaluateTree(treeFilePath, { checkArtifacts: false });
         const allowed = new Set(collectDeclaredFilePaths(doc));
@@ -560,7 +616,7 @@ export async function startStatusTreeServer(
       );
       if (method === "GET" && exportMatch) {
         const fmt = exportMatch[1]!;
-        const { evaluated } = loadAndEvaluateTree(treeFilePath, { checkArtifacts: true });
+        const { evaluated } = loadCurrentEvaluated();
         const slug = evaluated.doc.project.id || "statustree";
         const trackId = url.searchParams.get("trackId") || null;
         const includeSoftEdges = url.searchParams.get("includeSoftEdges") !== "false";
@@ -669,6 +725,7 @@ export async function startStatusTreeServer(
   return {
     url,
     port: actualPort,
+    sourceType: htmlSource ? "html" : "yaml",
     close: async () => {
       await watcher.close();
       for (const client of sseClients) {
