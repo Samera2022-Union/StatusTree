@@ -121,7 +121,7 @@ export function updateNode(
       );
     }
     node.status = patch.status;
-    if (patch.status === "completed") {
+    if (patch.status === "completed" || patch.status === "ended") {
       node.progress = 100;
       node.active_focus = false;
     } else if (patch.status === "suspended") {

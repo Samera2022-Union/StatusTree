@@ -422,7 +422,9 @@ export function App() {
       if (isReadOnly) return;
       try {
         const nextStatus =
-          currentState === "completed" || currentState === "suspended"
+          currentState === "completed" ||
+          currentState === "ended" ||
+          currentState === "suspended"
             ? "in_progress"
             : "completed";
         await patchNode(nodeId, { status: nextStatus });

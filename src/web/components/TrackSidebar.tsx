@@ -2,6 +2,7 @@ import React from "react";
 import {
   Crosshair,
   Clock,
+  Flag,
   OctagonAlert,
   PauseCircle,
   Zap,
@@ -38,6 +39,7 @@ export function TrackSidebar({
   const suspendedList = stats.suspendedIds.map((id) => nodesById[id]!);
   const reviewList = stats.waitingReviewIds.map((id) => nodesById[id]!);
   const stopList = stats.stoppedIds.map((id) => nodesById[id]!);
+  const endedList = stats.endedIds.map((id) => nodesById[id]!);
   const readyList = stats.readyFrontierIds.map((id) => nodesById[id]!);
 
   return (
@@ -52,7 +54,7 @@ export function TrackSidebar({
             全局进度总览
           </span>
           <span className="text-sm font-bold text-[var(--text)]">
-            {stats.counts.completed}/{stats.total}{" "}
+            {stats.counts.completed + stats.counts.ended}/{stats.total}{" "}
             <span className="text-xs font-normal text-[var(--muted)]">({pct}%)</span>
           </span>
         </div>
@@ -65,6 +67,11 @@ export function TrackSidebar({
                 className="bg-emerald-500 transition-all"
                 style={{ width: `${(stats.counts.completed / stats.total) * 100}%` }}
                 title={`已完成: ${stats.counts.completed}`}
+              />
+              <div
+                className="bg-teal-500 transition-all"
+                style={{ width: `${(stats.counts.ended / stats.total) * 100}%` }}
+                title={`已结题: ${stats.counts.ended}`}
               />
               <div
                 className="bg-sky-500 transition-all"
@@ -329,6 +336,46 @@ export function TrackSidebar({
                 )}
               </button>
             ))}
+          </section>
+        )}
+        {/* Ended Directions */}
+        {endedList.length > 0 && (
+          <section className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-teal-400 px-1">
+              <Flag className="w-3.5 h-3.5" />
+              <span>已结题方向 ({endedList.length})</span>
+            </div>
+            {endedList.map((nv) => {
+              const hasActiveWarn = nv.warnings.some(
+                (w) => w.kind === "ended_has_active_downstream",
+              );
+              return (
+                <button
+                  key={nv.node.id}
+                  onClick={() => onJumpToNode(nv.node.id)}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
+                    selectedNodeId === nv.node.id
+                      ? "bg-teal-500/15 border-teal-400/60"
+                      : "border-transparent hover:bg-[var(--surface-2)]"
+                  }`}
+                >
+                  <div className="font-medium text-[var(--text)] truncate flex items-center gap-1">
+                    <span className="truncate flex-1">{nv.node.title}</span>
+                    {hasActiveWarn && (
+                      <span
+                        className="text-[10px] text-amber-400 shrink-0"
+                        title="下游仍有未结束/新延伸节点"
+                      >
+                        ⚠
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-[var(--muted)] truncate mt-0.5">
+                    {nv.node.summary ?? nv.node.track}
+                  </div>
+                </button>
+              );
+            })}
           </section>
         )}
       </div>

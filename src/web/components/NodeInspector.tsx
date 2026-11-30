@@ -83,12 +83,14 @@ const STATUS_OPTIONS: Array<{ value: NodeStatus; label: string; color: string }>
   { value: "suspended", label: "已暂停", color: "border-purple-500/50 text-purple-400" },
   { value: "waiting_review", label: "待确认", color: "border-amber-500/50 text-amber-400" },
   { value: "completed", label: "已完成", color: "border-emerald-500/50 text-emerald-400" },
+  { value: "ended", label: "已结题", color: "border-teal-500/50 text-teal-400" },
   { value: "stopped", label: "停点", color: "border-rose-500/50 text-rose-400" },
   { value: "deferred", label: "搁置", color: "border-slate-500/50 text-slate-400" },
 ];
 
 const DERIVED_PILL: Record<DerivedState, { label: string; cls: string }> = {
   completed: { label: "✓ 已完成", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/35" },
+  ended: { label: "🏁 已结题", cls: "bg-teal-500/15 text-teal-400 border-teal-500/35" },
   in_progress: { label: "● 进行中", cls: "bg-sky-500/15 text-sky-400 border-sky-500/35" },
   suspended: { label: "⏸ 已暂停", cls: "bg-purple-500/15 text-purple-400 border-purple-500/35" },
   waiting_review: { label: "⏳ 待确认", cls: "bg-amber-500/15 text-amber-400 border-amber-500/35" },
@@ -1242,6 +1244,45 @@ export function NodeInspector({
               <div className="leading-relaxed">{nv.node.stop_reason}</div>
             </div>
           )}
+
+          {(() => {
+            const endedWarn = nv.warnings.find(
+              (w) => w.kind === "ended_has_active_downstream",
+            );
+            if (endedWarn && endedWarn.kind === "ended_has_active_downstream") {
+              return (
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-300 space-y-1.5">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    已结题状态校验告警：下游仍有未结束 / 新延伸节点
+                  </div>
+                  <div className="text-[11px] leading-relaxed text-amber-200/90">
+                    以下下游节点尚未全部处于 completed / stopped / ended，当前方向不再满足 ended 条件：
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {endedWarn.activeNodeIds.map((nid) => (
+                      <button
+                        key={nid}
+                        onClick={() => onJumpToNode(nid)}
+                        className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-mono text-[11px] text-amber-200 transition-colors"
+                      >
+                        {nid}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+            if (nv.derivedState === "ended") {
+              return (
+                <div className="p-2.5 rounded-lg bg-teal-500/10 border border-teal-500/35 text-teal-300 text-xs flex items-center gap-2">
+                  <span>🏁</span>
+                  <span>该课题方向所有下游节点均已安全结项（completed / stopped），无未完成新延伸。</span>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           {/* Layer 1: Structured summary/next-action/metrics (shown in structured mode, or metrics-only in markdown mode) */}
           {displayMode === "structured" ? (

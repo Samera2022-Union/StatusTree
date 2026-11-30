@@ -170,6 +170,7 @@ export function AddNodeModal({
                 <option value="suspended">已暂停 (suspended)</option>
                 <option value="waiting_review">待确认</option>
                 <option value="completed">已完成</option>
+                <option value="ended">已结题 (ended)</option>
                 <option value="stopped">停点</option>
                 <option value="deferred">搁置 (deferred)</option>
               </select>

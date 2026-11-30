@@ -67,6 +67,7 @@ interface HoverTooltip {
 
 const STATE_BADGE: Record<DerivedState, string> = {
   completed: "✓ 已完成",
+  ended: "🏁 已结题",
   in_progress: "● 进行中",
   suspended: "⏸ 已暂停",
   waiting_review: "⏳ 待确认",
@@ -87,6 +88,9 @@ function getPalette(dark: boolean) {
         muted: "#9ca3af",
         completedBg: "#065f46",
         completedBorder: "#34d399",
+        endedBg: "#134e4a",
+        endedBorder: "#2dd4bf",
+        endedText: "#f0fdfa",
         inProgressBg: "#075985",
         inProgressBorder: "#38bdf8",
         suspendedBg: "#3b1d5e",
@@ -126,6 +130,9 @@ function getPalette(dark: boolean) {
         muted: "#64748b",
         completedBg: "#10b981",
         completedBorder: "#059669",
+        endedBg: "#0d9488",
+        endedBorder: "#0f766e",
+        endedText: "#ffffff",
         inProgressBg: "#0284c7",
         inProgressBorder: "#0369a1",
         suspendedBg: "#f3e8ff",
@@ -610,6 +617,15 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               "border-color": p.stoppedBorder,
               "border-width": 2.5,
               color: "#ffffff",
+            } as never,
+          },
+          {
+            selector: "node[kind='node'][state='ended'][external='no']",
+            style: {
+              "background-color": p.endedBg,
+              "border-color": p.endedBorder,
+              "border-width": 2.5,
+              color: p.endedText,
             } as never,
           },
           {
@@ -1414,6 +1430,9 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             </div>
             {tooltip.state === "suspended" && (
               <div className="text-purple-400 font-medium">⏸ 当前已暂停</div>
+            )}
+            {tooltip.state === "ended" && (
+              <div className="text-teal-400 font-medium">🏁 该课题方向已安全结题</div>
             )}
             {tooltip.blockerSummary && (
               <div className="text-amber-400 font-medium">🔒 {tooltip.blockerSummary}</div>

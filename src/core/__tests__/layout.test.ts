@@ -143,4 +143,27 @@ describe("Swimlane + Orthogonal Bus Cable Organizer (理线器)", () => {
     expect(posB.y).toBeGreaterThanOrEqual(suspendedLane!.topY);
     expect(posB.y).toBeLessThanOrEqual(suspendedLane!.bottomY);
   });
+
+  it("places ended nodes in their own status swimlane when groupBy='status'", () => {
+    const doc = parseStatusTreeDoc({
+      version: 1,
+      project: { id: "ended-lane-demo", name: "Ended Lane Demo" },
+      tracks: [{ id: "main", name: "Main", order: 0 }],
+      nodes: [
+        { id: "root", track: "main", title: "Topic Root", status: "ended" },
+        { id: "child", track: "main", title: "Done Child", status: "completed", depends_on: "root" },
+      ],
+    });
+    const ev = evaluateTree(doc);
+    const graph = buildGraphViewModel(ev);
+    const layout = computeSwimlaneLayout(ev, graph, { groupBy: "status" });
+
+    const endedLane = layout.lanes.find((l) => l.id === "ended");
+    expect(endedLane).toBeDefined();
+    expect(endedLane!.label).toBe("已结题方向");
+    expect(endedLane!.subtitle).toBe("1 项");
+    const posRoot = layout.positions["n:root"]!;
+    expect(posRoot.y).toBeGreaterThanOrEqual(endedLane!.topY);
+    expect(posRoot.y).toBeLessThanOrEqual(endedLane!.bottomY);
+  });
 });

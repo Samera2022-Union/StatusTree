@@ -40,6 +40,7 @@ export type NodeWarning =
   | { kind: "prereq_unsatisfied_while_active"; prereqIds: string[] }
   | { kind: "legacy_not" }
   | { kind: "stop_point"; reason?: string }
+  | { kind: "ended_has_active_downstream"; activeNodeIds: string[] }
   | { kind: "missing_artifact"; path: string }
   | { kind: "stale_vs_artifact"; path: string; artifactMtime: string }
   | { kind: "conflict"; conflictId: string; incomingActor: string; fields: string[] };
@@ -110,6 +111,7 @@ export interface TreeStats {
   waitingReviewIds: string[];
   readyFrontierIds: string[];
   stoppedIds: string[];
+  endedIds: string[];
   warningNodeIds: string[];
   openConflictsCount: number;
   cyclePaths: string[][];
@@ -141,6 +143,7 @@ const PRIORITY_WEIGHT: Record<Priority, number> = {
 function emptyCounts(): Record<DerivedState, number> {
   return {
     completed: 0,
+    ended: 0,
     in_progress: 0,
     suspended: 0,
     waiting_review: 0,
@@ -559,6 +562,8 @@ export function evaluateTree(
     let derived: DerivedState;
     if (node.status === "completed") {
       derived = "completed";
+    } else if (node.status === "ended") {
+      derived = "ended";
     } else if (node.status === "stopped") {
       derived = "stopped";
     } else if (node.status === "deferred") {
@@ -580,13 +585,24 @@ export function evaluateTree(
 
   // Helper: check obsolete prerequisite (exact saGraph view.rs semantics)
   const isNodeObsolete = (node: ProgressNode): boolean => {
-    if (node.status === "completed" || node.status === "deferred") return false;
+    if (
+      node.status === "completed" ||
+      node.status === "ended" ||
+      node.status === "deferred"
+    ) {
+      return false;
+    }
     const succIds = successors.get(node.id);
     if (!succIds || succIds.length === 0) return false;
 
     for (const succId of succIds) {
       const succNode = nodesByIdRaw.get(succId);
-      if (!succNode || succNode.status === "completed" || succNode.status === "deferred") {
+      if (
+        !succNode ||
+        succNode.status === "completed" ||
+        succNode.status === "ended" ||
+        succNode.status === "deferred"
+      ) {
         continue;
       }
       if (!succNode.depends_on) continue;
@@ -603,7 +619,7 @@ export function evaluateTree(
 
   // Helper: compute direct successors unlocked if `node` becomes completed
   const computeUnlocks = (node: ProgressNode): string[] => {
-    if (node.status === "completed") return [];
+    if (node.status === "completed" || node.status === "ended") return [];
     const succIds = successors.get(node.id);
     if (!succIds || succIds.length === 0) return [];
     const unlocked: string[] = [];
@@ -629,8 +645,48 @@ export function evaluateTree(
   const waitingReviewIds: string[] = [];
   const readyFrontierIds: string[] = [];
   const stoppedIds: string[] = [];
+  const endedIds: string[] = [];
   const warningNodeIds: string[] = [];
   let maxDepth = 0;
+
+  // Helper: collect all downstream descendants of an `ended` origin node via
+  // hard `depends_on` edges AND soft `spawns` edges, and return any that are
+  // not safely settled (`completed`, `stopped`, or `ended`).
+  const findActiveDownstreamForEnded = (originId: string): string[] => {
+    const visited = new Set<string>();
+    const queue: string[] = [];
+    const enqueue = (id: string) => {
+      for (const succ of successors.get(id) ?? []) {
+        if (!visited.has(succ) && succ !== originId) {
+          visited.add(succ);
+          queue.push(succ);
+        }
+      }
+      for (const soft of softOut.get(id) ?? []) {
+        if (soft.type === "spawns" && !visited.has(soft.to) && soft.to !== originId) {
+          visited.add(soft.to);
+          queue.push(soft.to);
+        }
+      }
+    };
+    enqueue(originId);
+    let head = 0;
+    while (head < queue.length) {
+      enqueue(queue[head++]!);
+    }
+    const active: string[] = [];
+    for (const descId of visited) {
+      const descStatus = statusById.get(descId);
+      if (
+        descStatus !== "completed" &&
+        descStatus !== "stopped" &&
+        descStatus !== "ended"
+      ) {
+        active.push(descId);
+      }
+    }
+    return active;
+  };
 
   for (const node of doc.nodes) {
     const derivedState = derivedById.get(node.id)!;
@@ -661,7 +717,7 @@ export function evaluateTree(
     // Prereq anomalies
     if (node.depends_on) {
       const leaves = collectLeaves(node.depends_on);
-      if (node.status === "completed") {
+      if (node.status === "completed" || node.status === "ended") {
         const seen = new Set<string>();
         for (const leaf of leaves) {
           if (leaf.id === node.id || seen.has(leaf.id)) continue;
@@ -691,6 +747,16 @@ export function evaluateTree(
 
     if (node.status === "stopped") {
       warnings.push({ kind: "stop_point", reason: node.stop_reason });
+    }
+
+    if (node.status === "ended") {
+      const activeNodeIds = findActiveDownstreamForEnded(node.id);
+      if (activeNodeIds.length > 0) {
+        warnings.push({
+          kind: "ended_has_active_downstream",
+          activeNodeIds,
+        });
+      }
     }
 
     const nodeConflicts = (doc.conflicts ?? []).filter(
@@ -724,6 +790,7 @@ export function evaluateTree(
     if (derivedState === "waiting_review") waitingReviewIds.push(node.id);
     if (derivedState === "ready") readyFrontierIds.push(node.id);
     if (derivedState === "stopped") stoppedIds.push(node.id);
+    if (derivedState === "ended") endedIds.push(node.id);
     if (warnings.length > 0) warningNodeIds.push(node.id);
 
     nodesById[node.id] = {
@@ -784,7 +851,8 @@ export function evaluateTree(
         tCounts[nv.derivedState]++;
       }
       const denom = Math.max(0, tNodes.length - tCounts.deferred);
-      const completionRatio = denom > 0 ? tCounts.completed / denom : 0;
+      const doneCount = tCounts.completed + tCounts.ended;
+      const completionRatio = denom > 0 ? doneCount / denom : 0;
       const activeCount = tCounts.in_progress + tCounts.waiting_review + tCounts.ready;
       return {
         track,
@@ -793,12 +861,12 @@ export function evaluateTree(
         total: tNodes.length,
         activeCount,
         completionRatio,
-        fullyCompleted: denom > 0 && tCounts.completed === denom,
+        fullyCompleted: denom > 0 && doneCount === denom,
       };
     });
 
   const denomAll = Math.max(0, doc.nodes.length - counts.deferred);
-  const completionRatio = denomAll > 0 ? counts.completed / denomAll : 0;
+  const completionRatio = denomAll > 0 ? (counts.completed + counts.ended) / denomAll : 0;
   const hasHardErrors =
     counts.invalid > 0 ||
     cyclePaths.length > 0 ||
@@ -828,6 +896,7 @@ export function evaluateTree(
       waitingReviewIds,
       readyFrontierIds,
       stoppedIds,
+      endedIds,
       warningNodeIds,
       openConflictsCount,
       cyclePaths,

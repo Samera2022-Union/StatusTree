@@ -206,7 +206,7 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
   // ── Tool 3: update_node ───────────────────────────────────────────────────
   server.tool(
     "update_node",
-    "Update a progress node's status (including pausing via 'suspended'), progress percentage, summary, quantitative metrics, artifacts, next_action, stop_reason, or active_focus. Immediately persists to statustree.yaml and live-reloads the human visualization UI.",
+    "Update a progress node's status (including pausing via 'suspended' or safely concluding a research direction's origin node via 'ended'), progress percentage, summary, quantitative metrics, artifacts, next_action, stop_reason, or active_focus. Immediately persists to statustree.yaml and live-reloads the human visualization UI.",
     {
       file: z.string().optional().describe("Optional path to statustree.yaml"),
       node_id: z.string().describe("Target node ID"),
@@ -214,7 +214,7 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
         .enum(NODE_STATUSES)
         .optional()
         .describe(
-          "Node status: planned | in_progress | suspended (paused) | waiting_review | completed | stopped | deferred",
+          "Node status: planned | in_progress | suspended (paused) | waiting_review | completed | ended (topic safely concluded on origin node) | stopped | deferred",
         ),
       progress: z.number().min(0).max(100).optional(),
       summary: z.string().optional(),

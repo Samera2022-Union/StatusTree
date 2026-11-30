@@ -53,6 +53,7 @@ export interface AgentBriefing {
   };
   progress: {
     completed: number;
+    ended: number;
     total: number;
     completionPercent: number;
     inProgress: number;
@@ -99,6 +100,7 @@ export interface AgentBriefing {
 
 const STATE_EMOJI: Record<DerivedState, string> = {
   completed: "✅",
+  ended: "🏁",
   in_progress: "🔄",
   suspended: "⏸️",
   waiting_review: "⏳",
@@ -111,6 +113,7 @@ const STATE_EMOJI: Record<DerivedState, string> = {
 
 const STATE_ZH: Record<DerivedState, string> = {
   completed: "已完成",
+  ended: "已结题",
   in_progress: "进行中",
   suspended: "已暂停",
   waiting_review: "待确认",
@@ -245,6 +248,10 @@ export function buildAgentBriefing(
         alerts.push(
           `节点 \`${id}\` 已处于 ${STATE_ZH[nv.derivedState]}，但前置 ${w.prereqIds.map((p) => `\`${p}\``).join(", ")} 尚未满足`,
         );
+      } else if (w.kind === "ended_has_active_downstream") {
+        alerts.push(
+          `已结题节点 \`${id}\` 下游仍存在未结束/新延伸节点 ${w.activeNodeIds.map((nid) => `\`${nid}\``).join(", ")}（请确认所有下游均为 completed/stopped/ended，或将 \`${id}\` 改回其他状态）`,
+        );
       } else if (w.kind === "missing_artifact") {
         alerts.push(`节点 \`${id}\` 关联的产物文件不存在: \`${w.path}\``);
       } else if (w.kind === "stale_vs_artifact") {
@@ -326,6 +333,7 @@ export function buildAgentBriefing(
     },
     progress: {
       completed: evaluated.stats.counts.completed,
+      ended: evaluated.stats.counts.ended,
       total: evaluated.stats.total,
       completionPercent: Math.round(evaluated.stats.completionRatio * 100),
       inProgress: evaluated.stats.counts.in_progress,
@@ -339,7 +347,7 @@ export function buildAgentBriefing(
     tracks: evaluated.tracks.map((tv) => ({
       id: tv.track.id,
       name: tv.track.name,
-      completed: tv.counts.completed,
+      completed: tv.counts.completed + tv.counts.ended,
       total: tv.total,
       completionPercent: Math.round(tv.completionRatio * 100),
       activeCount: tv.activeCount,
@@ -367,7 +375,7 @@ export function formatBriefingMarkdown(
 
   lines.push(`# StatusTree Context Briefing — ${briefing.project.name}`);
   lines.push(
-    `> 总进度 **${p.completed}/${p.total} (${p.completionPercent}%)** | 进行中 **${p.inProgress}** | 已暂停 **${p.suspended}** | 待确认 **${p.waitingReview}** | 可推进 **${p.ready}** | 阻塞 **${p.blocked}** | 停点 **${p.stopped}** | rev \`#${briefing.project.revision}\``,
+    `> 总进度 **${p.completed + p.ended}/${p.total} (${p.completionPercent}%)** | 已结题 **${p.ended}** | 进行中 **${p.inProgress}** | 已暂停 **${p.suspended}** | 待确认 **${p.waitingReview}** | 可推进 **${p.ready}** | 阻塞 **${p.blocked}** | 停点 **${p.stopped}** | rev \`#${briefing.project.revision}\``,
   );
   if (briefing.project.rootDir) {
     lines.push(`> 项目根目录: \`${briefing.project.rootDir}\``);
@@ -585,7 +593,7 @@ export function formatBriefingMarkdown(
     "- 开始某节点前：`st focus <id>` 并标记 `st set <id> --status in_progress`",
   );
   lines.push(
-    "- 完成实验/代码、暂停任务或触发停点时：立即回写 `st set <id> --status completed|suspended|stopped|waiting_review --summary \"...\" --metric k=v --artifact path`（或调用 MCP `update_node`）",
+    "- 完成实验/代码、课题结题、暂停任务或触发停点时：立即回写 `st set <id> --status completed|ended|suspended|stopped|waiting_review --summary \"...\" --metric k=v --artifact path`（或调用 MCP `update_node`）",
   );
 
   return lines.join("\n");

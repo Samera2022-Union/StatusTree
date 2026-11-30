@@ -27,7 +27,7 @@
 ### 2. 表达力完备的 DAG 依赖与科研进度语义
 - **嵌套布尔依赖表达式 (`DepExpr`)**：支持 `AND` / `OR` / `NOT` 任意嵌套与显式网关节点，并支持 `:settled`（上游完成或触发停点均可解锁后续修订分支）。
 - **软血缘关联 (`relations`)**：除硬依赖外，支持 `informs`（启发）、`spawns`（派生新课题）、`refutes`（证伪）、`supersedes`（替代）。
-- **7 存储态 × 9 派生态 + 焦点信标**：`completed`、`in_progress`、`suspended`（已暂停/保留进度待恢复）、`waiting_review`、`ready`（自动计算解锁下游数）、`blocked`（自动生成阻塞原因）、`stopped`（停点/反例）、`deferred`、`invalid`，以及 **`active_focus`（🎯 YOU ARE HERE）**。
+- **8 存储态 × 10 派生态 + 焦点信标**：`completed`、`ended`（已结题/作用于课题起始节点，自动校验所有下游节点均为 `completed`/`stopped`/`ended` 且无新延伸）、`in_progress`、`suspended`（已暂停/保留进度待恢复）、`waiting_review`、`ready`（自动计算解锁下游数）、`blocked`（自动生成阻塞原因）、`stopped`（停点/反例）、`deferred`、`invalid`，以及 **`active_focus`（🎯 YOU ARE HERE）**。
 - **自动拓扑诊断 (`st doctor`)**：Kahn+DFS 循环依赖检测、悬空引用检查、关键路径提取、以及磁盘产物文件缺失/过期漂移告警。
 
 ### 3. 三分页右侧工作台 + 两层自由展示（内容与多媒体绑定）

@@ -48,6 +48,12 @@ st set <node-id> \
   --metric MAE=0.0433 --metric latency=1.03x \
   --artifact path/to/report.md --artifact path/to/figure.png
 
+# Concluded an entire research direction safely (applied on the topic's origin node;
+# engine verifies all downstream/spawned nodes are completed, stopped, or ended)
+st set <origin-node-id> \
+  --status ended \
+  --summary "Final wrap-up conclusion for the entire direction"
+
 # Paused / temporarily suspended (preserves existing progress & clears active_focus)
 st set <node-id> \
   --status suspended \

@@ -45,6 +45,7 @@ const SYNC_END = "<!-- STATUSTREE:END -->";
 
 const STATE_LABEL: Record<DerivedState, string> = {
   completed: "已完成",
+  ended: "已结题",
   in_progress: "进行中",
   suspended: "已暂停",
   waiting_review: "待确认",
@@ -57,6 +58,7 @@ const STATE_LABEL: Record<DerivedState, string> = {
 
 const STATE_BADGE: Record<DerivedState, string> = {
   completed: "✓ 已完成",
+  ended: "🏁 已结题",
   in_progress: "● 进行中",
   suspended: "⏸ 已暂停",
   waiting_review: "⏳ 待确认",
@@ -336,6 +338,9 @@ export function exportMermaid(
     "  classDef completed fill:#10B981,stroke:#059669,color:#FFFFFF,stroke-width:2px;",
   );
   lines.push(
+    "  classDef ended fill:#0D9488,stroke:#2DD4BF,color:#FFFFFF,stroke-width:2.5px;",
+  );
+  lines.push(
     "  classDef in_progress fill:#0EA5E9,stroke:#0284C7,color:#FFFFFF,stroke-width:2.5px;",
   );
   lines.push(
@@ -474,6 +479,7 @@ export function exportSvg(
         guide: "rgba(148,163,184,0.08)",
         state: {
           completed: { bg: "#065f46", border: "#34d399", fg: "#ffffff" },
+          ended: { bg: "#134e4a", border: "#2dd4bf", fg: "#f0fdfa" },
           in_progress: { bg: "#075985", border: "#38bdf8", fg: "#ffffff" },
           suspended: { bg: "#3b1d5e", border: "#c084fc", fg: "#f3e8ff" },
           waiting_review: { bg: "#78350f", border: "#fbbf24", fg: "#fef3c7" },
@@ -508,6 +514,7 @@ export function exportSvg(
         guide: "rgba(100,116,139,0.12)",
         state: {
           completed: { bg: "#10b981", border: "#059669", fg: "#ffffff" },
+          ended: { bg: "#0d9488", border: "#0f766e", fg: "#ffffff" },
           in_progress: { bg: "#0284c7", border: "#0369a1", fg: "#ffffff" },
           suspended: { bg: "#f3e8ff", border: "#9333ea", fg: "#581c87" },
           waiting_review: { bg: "#fef3c7", border: "#d97706", fg: "#78350f" },
@@ -595,7 +602,7 @@ export function exportSvg(
     `<text x="64" y="33" font-family="${fontSans}" font-size="16" font-weight="700" fill="${pal.text}">${escapeXml(evaluated.doc.project.name)}</text>`,
   );
   out.push(
-    `<text x="64" y="52" font-family="${fontSans}" font-size="11.5" fill="${pal.muted}">总进度 ${st.counts.completed}/${st.total} (${pct}%) · 进行中 ${st.counts.in_progress} · 已暂停 ${st.counts.suspended} · 待确认 ${st.counts.waiting_review} · 可推进 ${st.counts.ready} · 停点 ${st.counts.stopped} · rev #${evaluated.doc.revision}</text>`,
+    `<text x="64" y="52" font-family="${fontSans}" font-size="11.5" fill="${pal.muted}">总进度 ${st.counts.completed + st.counts.ended}/${st.total} (${pct}%) · 已结题 ${st.counts.ended} · 进行中 ${st.counts.in_progress} · 已暂停 ${st.counts.suspended} · 待确认 ${st.counts.waiting_review} · 可推进 ${st.counts.ready} · 停点 ${st.counts.stopped} · rev #${evaluated.doc.revision}</text>`,
   );
 
   // Header right progress bar
@@ -609,6 +616,7 @@ export function exportSvg(
     let bx = barX;
     const segs: Array<[number, string]> = [
       [st.counts.completed, "#10b981"],
+      [st.counts.ended, "#0d9488"],
       [st.counts.in_progress, "#0ea5e9"],
       [st.counts.suspended, "#a855f7"],
       [st.counts.waiting_review, "#f59e0b"],

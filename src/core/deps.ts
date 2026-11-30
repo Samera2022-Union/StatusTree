@@ -23,9 +23,9 @@ export function isLeafSatisfied(
 ): boolean {
   if (!status) return false;
   if (accept === "settled") {
-    return status === "completed" || status === "stopped";
+    return status === "completed" || status === "ended" || status === "stopped";
   }
-  return status === "completed";
+  return status === "completed" || status === "ended";
 }
 
 /**

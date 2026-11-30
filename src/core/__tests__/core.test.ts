@@ -287,6 +287,108 @@ describe("DAG evaluation engine", () => {
     expect(resumed.doc.nodes.find((n) => n.id === "exp-paused")?.progress).toBe(55);
   });
 
+  it("supports ended status on topic origin node with downstream validation across engine, briefing, and exports", () => {
+    let doc = makeDoc([
+      {
+        id: "topic-root",
+        track: "main",
+        title: "Topic Origin",
+        status: "completed",
+        active_focus: true,
+        summary: "Origin of research direction",
+      },
+      {
+        id: "exp-1",
+        track: "main",
+        title: "Experiment 1",
+        status: "completed",
+        depends_on: "topic-root",
+      },
+      {
+        id: "exp-2",
+        track: "main",
+        title: "Experiment 2 (Refuted)",
+        status: "stopped",
+        stop_reason: "Negative control confirmed boundary",
+        depends_on: { kind: "node", id: "exp-1" },
+      },
+    ]);
+
+    // Mark origin node as ended when all downstream nodes are completed or stopped
+    doc = updateNode(doc, "topic-root", {
+      status: "ended",
+      summary: "Direction safely wrapped up",
+    }).doc;
+
+    const rootNode = doc.nodes.find((n) => n.id === "topic-root")!;
+    expect(rootNode.status).toBe("ended");
+    expect(rootNode.progress).toBe(100);
+    expect(rootNode.active_focus).toBe(false);
+
+    const evClean = evaluateTree(doc);
+    expect(evClean.nodesById["topic-root"]!.derivedState).toBe("ended");
+    expect(evClean.nodesById["topic-root"]!.warnings).toHaveLength(0);
+    // Downstream completed node should NOT trigger prereq_reopened when origin is ended
+    expect(evClean.nodesById["exp-1"]!.warnings).toHaveLength(0);
+    expect(evClean.stats.counts.ended).toBe(1);
+    expect(evClean.stats.endedIds).toEqual(["topic-root"]);
+    // Completion ratio includes ended + completed = 2 / 3
+    expect(evClean.stats.completionRatio).toBeCloseTo(2 / 3);
+
+    // Briefing, Mermaid, and SVG exports render ended cleanly
+    const cleanBriefing = buildAgentBriefing(evClean);
+    expect(cleanBriefing.progress.ended).toBe(1);
+    expect(cleanBriefing.alerts).toHaveLength(0);
+    const cleanMd = formatBriefingMarkdown(cleanBriefing, "standard");
+    expect(cleanMd).toContain("已结题 **1**");
+
+    const mermaid = exportMermaid(evClean);
+    expect(mermaid).toContain("classDef ended");
+    expect(mermaid).toContain("class n_topic_root ended;");
+
+    const svg = exportSvg(evClean, { groupBy: "track", dark: true });
+    expect(svg).toContain("已结题 1");
+    expect(svg).toContain("#0d9488");
+
+    // Extending a new active node via depends_on triggers ended_has_active_downstream warning
+    doc = addNode(doc, {
+      id: "exp-3-new",
+      track: "main",
+      title: "New Follow-up Experiment",
+      status: "planned",
+      depends_on: { kind: "node", id: "exp-1" },
+    }).doc;
+
+    // Also test soft `spawns` extension from a settled descendant
+    doc = addNode(doc, {
+      id: "spinoff-new",
+      track: "aux",
+      title: "New Spawned Branch",
+      status: "in_progress",
+    }).doc;
+    doc = updateNode(doc, "exp-2", {
+      relations: [{ to: "spinoff-new", type: "spawns", label: "spawns follow-up" }],
+    }).doc;
+
+    const evExtended = evaluateTree(doc);
+    const endedWarn = evExtended.nodesById["topic-root"]!.warnings.find(
+      (w) => w.kind === "ended_has_active_downstream",
+    );
+    expect(endedWarn).toBeDefined();
+    if (endedWarn && endedWarn.kind === "ended_has_active_downstream") {
+      expect(endedWarn.activeNodeIds).toEqual(
+        expect.arrayContaining(["exp-3-new", "spinoff-new"]),
+      );
+    }
+
+    const extendedBriefing = buildAgentBriefing(evExtended);
+    expect(
+      extendedBriefing.alerts.some(
+        (a) => a.includes("topic-root") && a.includes("exp-3-new") && a.includes("spinoff-new"),
+      ),
+    ).toBe(true);
+  });
+
   it("marks incomplete OR branch as obsolete when alternative succeeded", () => {
     const doc = makeDoc([
       { id: "opt1", track: "main", title: "Option 1", status: "planned" },

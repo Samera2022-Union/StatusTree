@@ -6,6 +6,7 @@ export const NODE_STATUSES = [
   "suspended",
   "waiting_review",
   "completed",
+  "ended",
   "stopped",
   "deferred",
 ] as const;
@@ -13,6 +14,7 @@ export type NodeStatus = (typeof NODE_STATUSES)[number];
 
 export const DERIVED_STATES = [
   "completed",
+  "ended",
   "in_progress",
   "suspended",
   "waiting_review",

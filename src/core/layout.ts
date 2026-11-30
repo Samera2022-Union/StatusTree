@@ -123,6 +123,12 @@ const STATUS_LANES: StatusLaneSpec[] = [
     match: (s) => s === "completed",
   },
   {
+    id: "ended",
+    label: "已结题方向",
+    color: "#2dd4bf",
+    match: (s) => s === "ended",
+  },
+  {
     id: "deferred",
     label: "已搁置",
     color: "#475569",

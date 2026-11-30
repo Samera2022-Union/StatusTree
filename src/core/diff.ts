@@ -60,6 +60,7 @@ export interface ExtractedHtmlPayload {
 
 const STATE_ZH: Record<DerivedState, string> = {
   completed: "已完成",
+  ended: "已结题",
   in_progress: "进行中",
   suspended: "已暂停",
   waiting_review: "待确认",
