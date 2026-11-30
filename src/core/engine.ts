@@ -12,16 +12,19 @@ import {
   isLeafSatisfied,
   isSatisfied,
 } from "./deps.js";
-import type {
-  DepAccept,
-  DepExpr,
-  DerivedState,
-  NodeRelation,
-  NodeStatus,
-  Priority,
-  ProgressNode,
-  StatusTreeDoc,
-  Track,
+import {
+  normalizeTagList,
+  resolveTagColor,
+  resolveTagLabel,
+  type DepAccept,
+  type DepExpr,
+  type DerivedState,
+  type NodeRelation,
+  type NodeStatus,
+  type Priority,
+  type ProgressNode,
+  type StatusTreeDoc,
+  type Track,
 } from "./schema.js";
 
 export type InvalidReason =
@@ -89,6 +92,16 @@ export interface NodeEvalView {
   warnings: NodeWarning[];
   isObsolete: boolean;
   artifactChecks: ArtifactCheck[];
+  /** Effective tags = deduplicated union of track.tags and node.tags */
+  effectiveTags: string[];
+}
+
+export interface TagSummaryItem {
+  id: string;
+  label: string;
+  color: string;
+  count: number;
+  nodeIds: string[];
 }
 
 export interface TrackEvalView {
@@ -118,6 +131,7 @@ export interface TreeStats {
   criticalPath: string[];
   maxDepth: number;
   healthy: boolean;
+  tagSummary: TagSummaryItem[];
 }
 
 export interface EvaluatedTree {
@@ -647,6 +661,7 @@ export function evaluateTree(
   const stoppedIds: string[] = [];
   const endedIds: string[] = [];
   const warningNodeIds: string[] = [];
+  const tagNodeIdsMap = new Map<string, string[]>();
   let maxDepth = 0;
 
   // Helper: collect all downstream descendants of an `ended` origin node via
@@ -793,6 +808,14 @@ export function evaluateTree(
     if (derivedState === "ended") endedIds.push(node.id);
     if (warnings.length > 0) warningNodeIds.push(node.id);
 
+    const trackTags = tracksById.get(node.track)?.tags ?? [];
+    const effectiveTags = normalizeTagList([...trackTags, ...(node.tags ?? [])]);
+    for (const tag of effectiveTags) {
+      const list = tagNodeIdsMap.get(tag) ?? [];
+      list.push(node.id);
+      tagNodeIdsMap.set(tag, list);
+    }
+
     nodesById[node.id] = {
       node,
       derivedState,
@@ -812,6 +835,7 @@ export function evaluateTree(
       warnings,
       isObsolete: isNodeObsolete(node),
       artifactChecks,
+      effectiveTags,
     };
   }
 
@@ -880,6 +904,29 @@ export function evaluateTree(
       ),
     );
 
+  const tagDefOrder = new Map<string, number>();
+  (doc.tag_defs ?? []).forEach((td, idx) => {
+    tagDefOrder.set(td.id, idx);
+    if (!tagNodeIdsMap.has(td.id)) {
+      tagNodeIdsMap.set(td.id, []);
+    }
+  });
+  const tagSummary: TagSummaryItem[] = [...tagNodeIdsMap.entries()]
+    .map(([id, nodeIds]) => ({
+      id,
+      label: resolveTagLabel(id, doc.tag_defs),
+      color: resolveTagColor(id, doc.tag_defs),
+      count: nodeIds.length,
+      nodeIds,
+    }))
+    .sort((a, b) => {
+      const oa = tagDefOrder.has(a.id) ? tagDefOrder.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const ob = tagDefOrder.has(b.id) ? tagDefOrder.get(b.id)! : Number.MAX_SAFE_INTEGER;
+      if (oa !== ob) return oa - ob;
+      if (a.count !== b.count) return b.count - a.count;
+      return a.id.localeCompare(b.id);
+    });
+
   const openConflictsCount = (doc.conflicts ?? []).filter((c) => c.status === "open").length;
   return {
     doc,
@@ -903,6 +950,7 @@ export function evaluateTree(
       criticalPath,
       maxDepth,
       healthy: !hasHardErrors,
+      tagSummary,
     },
   };
 }

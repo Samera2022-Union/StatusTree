@@ -30,6 +30,7 @@ import {
   type NormalizedContentItem,
   type ServerStateResponse,
   type SpliceVisibilityMode,
+  type TagMatchMode,
   type TreeDiffEvent,
 } from "./api.js";
 import {
@@ -37,7 +38,7 @@ import {
   type LayoutMode,
   type TopologyCanvasHandle,
 } from "./components/TopologyCanvas.js";
-import { TrackSidebar } from "./components/TrackSidebar.js";
+import { TrackSidebar, type TagDisplayMode } from "./components/TrackSidebar.js";
 import { NodeInspector } from "./components/NodeInspector.js";
 import { AgentBriefingModal } from "./components/AgentBriefingModal.js";
 import { AddNodeModal } from "./components/AddNodeModal.js";
@@ -84,6 +85,9 @@ export function App() {
   });
   const [resizingPane, setResizingPane] = useState<"left" | "right" | null>(null);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [tagDisplayMode, setTagDisplayMode] = useState<TagDisplayMode>("highlight");
+  const [tagMatchMode, setTagMatchMode] = useState<TagMatchMode>("any");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>("swimlane-track");
   const [calmCrossLane, setCalmCrossLane] = useState(true);
@@ -152,10 +156,27 @@ export function App() {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  const filterTagIds =
+    tagDisplayMode === "filter" && selectedTagIds.length > 0 ? selectedTagIds : null;
+  const highlightTagIds =
+    tagDisplayMode === "highlight" && selectedTagIds.length > 0 ? selectedTagIds : [];
+
+  const handleToggleTag = useCallback((tagId: string) => {
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
+    );
+  }, []);
+
+  const handleClearTags = useCallback(() => {
+    setSelectedTagIds([]);
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const state = await fetchState({
         trackId: selectedTrackId,
+        tagIds: filterTagIds,
+        tagMatchMode,
         healthMode,
         includeSoftEdges,
       });
@@ -176,7 +197,7 @@ export function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [selectedTrackId, healthMode, includeSoftEdges]);
+  }, [selectedTrackId, filterTagIds, tagMatchMode, healthMode, includeSoftEdges]);
 
   // Keep browser tab title synced with unread change alerts
   useEffect(() => {
@@ -326,6 +347,8 @@ export function App() {
     const allowedSet = new Set(effectiveAllowedKey ? effectiveAllowedKey.split(",") : []);
     return buildGraphViewModel(data.evaluated, {
       trackId: selectedTrackId,
+      tagIds: filterTagIds,
+      tagMatchMode,
       healthMode,
       includeSoftEdges,
       allowedNodeIds: allowedSet,
@@ -334,6 +357,8 @@ export function App() {
     data,
     chapterPartition?.hasSplicePoints,
     selectedTrackId,
+    filterTagIds,
+    tagMatchMode,
     healthMode,
     includeSoftEdges,
     effectiveAllowedKey,
@@ -443,7 +468,7 @@ export function App() {
     [isReadOnly, load, showToast],
   );
 
-  const filterKey = `${selectedTrackId ?? "all"}|${healthMode}|${includeSoftEdges}|${layoutMode}`;
+  const filterKey = `${selectedTrackId ?? "all"}|${filterTagIds?.join(",") ?? ""}|${tagMatchMode}|${healthMode}|${includeSoftEdges}|${layoutMode}`;
   const openConflicts = useMemo(
     () => (data?.evaluated.doc.conflicts ?? []).filter((c) => c.status === "open"),
     [data],
@@ -789,6 +814,13 @@ export function App() {
               evaluated={data.evaluated}
               selectedTrackId={selectedTrackId}
               onSelectTrack={setSelectedTrackId}
+              selectedTagIds={selectedTagIds}
+              onToggleTag={handleToggleTag}
+              onClearTags={handleClearTags}
+              tagDisplayMode={tagDisplayMode}
+              onChangeTagDisplayMode={setTagDisplayMode}
+              tagMatchMode={tagMatchMode}
+              onChangeTagMatchMode={setTagMatchMode}
               selectedNodeId={selectedNodeId}
               onJumpToNode={handleJumpToNode}
               width={sidebarWidth}
@@ -941,6 +973,8 @@ export function App() {
             onSelectNode={handleSelectNode}
             onQuickToggleComplete={handleQuickToggleComplete}
             highlightCriticalPath={highlightCriticalPath}
+            highlightTagIds={highlightTagIds}
+            tagMatchMode={tagMatchMode}
             dimmedNodeIds={effectiveDimmedNodeIds}
             recentlyChangedNodeIds={highlightedChangeIds}
             filterKey={filterKey}

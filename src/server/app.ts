@@ -211,12 +211,23 @@ export async function startStatusTreeServer(
       if (method === "GET" && pathname === "/api/state") {
         const { evaluated, rootDir } = loadCurrentEvaluated();
         const trackId = url.searchParams.get("trackId") || null;
+        const tagIdsRaw = url.searchParams.get("tagIds");
+        const tagIds = tagIdsRaw
+          ? tagIdsRaw
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : null;
+        const tagMatchMode =
+          url.searchParams.get("tagMatchMode") === "all" ? "all" : "any";
         const healthMode = url.searchParams.get("healthMode") === "true";
         const includeSoftEdges = url.searchParams.get("includeSoftEdges") !== "false";
         const hideDeferred = url.searchParams.get("hideDeferred") === "true";
 
         const graph = buildGraphViewModel(evaluated, {
           trackId,
+          tagIds,
+          tagMatchMode,
           healthMode,
           includeSoftEdges,
           hideDeferred,

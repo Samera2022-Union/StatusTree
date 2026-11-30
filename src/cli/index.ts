@@ -432,6 +432,10 @@ program
   .option("--human-note <text>", "Human review decision or feedback for AI agents")
   .option("--metric <k=v>", "Add/update quantitative metric (repeatable)", collectOption, [])
   .option("--artifact <path>", "Add linked artifact path (repeatable)", collectOption, [])
+  .option("--tag <tag>", "Replace node tags (repeatable, e.g. --tag 我 --tag 课题B)", collectOption)
+  .option("--add-tag <tag>", "Add tag(s) to node (repeatable)", collectOption, [])
+  .option("--remove-tag <tag>", "Remove tag(s) from node (repeatable)", collectOption, [])
+  .option("--cascade-tags", "Also apply tags/add-tag/remove-tag to all downstream depends_on/spawns descendants")
   .option("--depends <expr>", "Set dependency expression, e.g. 'a AND (b OR c)' (empty to clear)")
   .option("--focus", "Mark node as active_focus")
   .option("--unfocus", "Unmark node as active_focus")
@@ -456,6 +460,10 @@ program
         humanNote?: string;
         metric?: string[];
         artifact?: string[];
+        tag?: string[];
+        addTag?: string[];
+        removeTag?: string[];
+        cascadeTags?: boolean;
         depends?: string;
         focus?: boolean;
         unfocus?: boolean;
@@ -482,6 +490,10 @@ program
           human_note: opts.humanNote,
           mergeMetrics: parseMetricPairs(opts.metric),
           addArtifacts: opts.artifact,
+          tags: opts.tag,
+          addTags: opts.addTag && opts.addTag.length > 0 ? opts.addTag : undefined,
+          removeTags: opts.removeTag && opts.removeTag.length > 0 ? opts.removeTag : undefined,
+          cascadeTagsToDownstream: Boolean(opts.cascadeTags),
           depends_on:
             opts.depends !== undefined ? parseDepExprString(opts.depends) : undefined,
           active_focus: opts.focus ? true : opts.unfocus ? false : undefined,
@@ -536,6 +548,7 @@ program
   .option("--depends <expr>", "Dependency expression, e.g. 'a AND (b OR c)'")
   .option("--metric <k=v>", "Metric key=value (repeatable)", collectOption, [])
   .option("--artifact <path>", "Artifact path (repeatable)", collectOption, [])
+  .option("--tag <tag>", "Tag (repeatable, e.g. --tag 我 --tag 学长)", collectOption, [])
   .action(
     (
       nodeId: string,
@@ -552,6 +565,7 @@ program
         depends?: string;
         metric?: string[];
         artifact?: string[];
+        tag?: string[];
       },
     ) => {
       const treePath = resolveTreeFilePath(file);
@@ -569,6 +583,7 @@ program
         depends_on: opts.depends ? parseDepExprString(opts.depends) : null,
         metrics: parseMetricPairs(opts.metric),
         artifacts: opts.artifact && opts.artifact.length > 0 ? opts.artifact : undefined,
+        tags: opts.tag && opts.tag.length > 0 ? opts.tag : undefined,
       });
       saveTreeDoc(treePath, result.doc);
       console.log(`Added node "${nodeId}" in track "${opts.track}" (rev #${result.revision})`);

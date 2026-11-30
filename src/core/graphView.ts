@@ -35,6 +35,8 @@ export type GraphNodeVM =
       warningCount: number;
       blockerSummary: string | null;
       summary?: string;
+      tags: string[];
+      ownTags: string[];
       isSplicePoint?: boolean;
       spliceChapterIndex?: number;
       spliceChapterTitle?: string;
@@ -73,8 +75,25 @@ export interface GraphViewModel {
   edges: GraphEdgeVM[];
 }
 
+export type TagMatchMode = "any" | "all";
+
+export function nodeMatchesTagFilter(
+  nodeTags: readonly string[],
+  tagIds: readonly string[],
+  mode: TagMatchMode = "any",
+): boolean {
+  if (tagIds.length === 0) return true;
+  if (nodeTags.length === 0) return false;
+  const set = new Set(nodeTags);
+  return mode === "all"
+    ? tagIds.every((t) => set.has(t))
+    : tagIds.some((t) => set.has(t));
+}
+
 export interface GraphFilterOptions {
   trackId?: string | null;
+  tagIds?: string[] | null;
+  tagMatchMode?: TagMatchMode;
   healthMode?: boolean;
   includeSoftEdges?: boolean;
   hideDeferred?: boolean;
@@ -91,11 +110,14 @@ export function buildGraphViewModel(
 ): GraphViewModel {
   const {
     trackId = null,
+    tagIds = null,
+    tagMatchMode = "any",
     healthMode = false,
     includeSoftEdges = true,
     hideDeferred = false,
     allowedNodeIds = null,
   } = options;
+  const activeTagIds = tagIds && tagIds.length > 0 ? tagIds : null;
 
   const allowedRawSet =
     allowedNodeIds === null
@@ -141,6 +163,8 @@ export function buildGraphViewModel(
       warningCount: nv.warnings.length,
       blockerSummary: nv.blockerSummary,
       summary: nv.node.summary,
+      tags: nv.effectiveTags,
+      ownTags: nv.node.tags ?? [],
       isSplicePoint: Boolean(openedChapter),
       spliceChapterIndex: openedChapter?.index,
       spliceChapterTitle: openedChapter?.title,
@@ -275,6 +299,7 @@ export function buildGraphViewModel(
 
   // 4. Filter visible graph nodes (migrated from saGraph GraphApp.svelte::filteredNodeIds)
   let visibleIds: Set<string>;
+  let primaryNodeIds: Set<string> | null = null;
 
   if (healthMode) {
     visibleIds = new Set(
@@ -288,13 +313,20 @@ export function buildGraphViewModel(
         )
         .map((n) => n.id),
     );
-  } else if (!trackId) {
+  } else if (!trackId && !activeTagIds) {
     visibleIds = new Set(allNodes.map((n) => n.id));
   } else {
-    // Primary nodes in selected track + transitive upstream hard dependencies (and gates)
-    const primary = new Set(
+    // Primary nodes matching selected track & tags + transitive upstream hard dependencies (and gates)
+    primaryNodeIds = new Set(
       allNodes
-        .filter((n) => n.type === "node" && n.trackId === trackId)
+        .filter((n) => {
+          if (n.type !== "node") return false;
+          if (trackId && n.trackId !== trackId) return false;
+          if (activeTagIds && !nodeMatchesTagFilter(n.tags, activeTagIds, tagMatchMode)) {
+            return false;
+          }
+          return true;
+        })
         .map((n) => n.id),
     );
     const dependsOn = new Map<string, string[]>();
@@ -304,8 +336,8 @@ export function buildGraphViewModel(
       list.push(e.from);
       dependsOn.set(e.to, list);
     }
-    visibleIds = new Set(primary);
-    const queue = [...primary];
+    visibleIds = new Set(primaryNodeIds);
+    const queue = [...primaryNodeIds];
     let head = 0;
     while (head < queue.length) {
       const cur = queue[head++]!;
@@ -348,8 +380,8 @@ export function buildGraphViewModel(
   const filteredNodes: GraphNodeVM[] = allNodes
     .filter((n) => visibleIds.has(n.id))
     .map((n) => {
-      if (n.type === "node" && trackId !== null) {
-        return { ...n, external: n.trackId !== trackId };
+      if (n.type === "node" && primaryNodeIds !== null) {
+        return { ...n, external: !primaryNodeIds.has(n.id) };
       }
       return n;
     });

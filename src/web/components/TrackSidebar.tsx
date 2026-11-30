@@ -7,15 +7,25 @@ import {
   PauseCircle,
   Zap,
   Layers,
+  Tag,
   ChevronRight,
   GitBranch,
 } from "lucide-react";
-import type { EvaluatedTree } from "../api.js";
+import type { EvaluatedTree, TagMatchMode } from "../api.js";
+
+export type TagDisplayMode = "highlight" | "filter";
 
 interface TrackSidebarProps {
   evaluated: EvaluatedTree;
   selectedTrackId: string | null;
   onSelectTrack: (trackId: string | null) => void;
+  selectedTagIds: string[];
+  onToggleTag: (tagId: string) => void;
+  onClearTags: () => void;
+  tagDisplayMode: TagDisplayMode;
+  onChangeTagDisplayMode: (mode: TagDisplayMode) => void;
+  tagMatchMode: TagMatchMode;
+  onChangeTagMatchMode: (mode: TagMatchMode) => void;
   selectedNodeId: string | null;
   onJumpToNode: (nodeId: string) => void;
   width?: number;
@@ -25,6 +35,13 @@ export function TrackSidebar({
   evaluated,
   selectedTrackId,
   onSelectTrack,
+  selectedTagIds,
+  onToggleTag,
+  onClearTags,
+  tagDisplayMode,
+  onChangeTagDisplayMode,
+  tagMatchMode,
+  onChangeTagMatchMode,
   selectedNodeId,
   onJumpToNode,
   width = 288,
@@ -167,7 +184,7 @@ export function TrackSidebar({
                   />
                   <span className="truncate font-medium flex-1">{tv.track.name}</span>
                   <span className="font-mono text-[10px] text-[var(--muted)] shrink-0">
-                    {tv.counts.completed}/{tv.total}
+                    {tv.counts.completed + tv.counts.ended}/{tv.total}
                   </span>
                 </div>
                 <div className="h-1 w-full rounded-full bg-[var(--bg)] overflow-hidden">
@@ -183,6 +200,120 @@ export function TrackSidebar({
             );
           })}
         </section>
+
+        {/* Tag / Ownership Line Filter & Highlight */}
+        {stats.tagSummary.length > 0 && (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                <Tag className="w-3.5 h-3.5" />
+                <span>标签 / 归属线路 ({stats.tagSummary.length})</span>
+              </div>
+              {selectedTagIds.length > 0 && (
+                <button
+                  onClick={onClearTags}
+                  className="text-[10px] text-[var(--accent)] hover:underline"
+                >
+                  清空 ({selectedTagIds.length})
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 px-0.5">
+              {stats.tagSummary.map((tag) => {
+                const active = selectedTagIds.includes(tag.id);
+                return (
+                  <button
+                    key={tag.id}
+                    onClick={() => onToggleTag(tag.id)}
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border transition-all ${
+                      active
+                        ? "text-white shadow-sm"
+                        : "bg-[var(--surface-2)]/70 text-[var(--text)] border-[var(--border)] hover:border-[var(--muted)]"
+                    }`}
+                    style={
+                      active
+                        ? { backgroundColor: tag.color, borderColor: tag.color }
+                        : undefined
+                    }
+                    title={`点击切换标签 #${tag.label}（${tag.count} 个节点）`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: active ? "#ffffff" : tag.color,
+                      }}
+                    />
+                    <span className="truncate max-w-[120px]">{tag.label}</span>
+                    <span
+                      className={`font-mono text-[10px] ${
+                        active ? "text-white/85" : "text-[var(--muted)]"
+                      }`}
+                    >
+                      {tag.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedTagIds.length > 0 && (
+              <div className="flex items-center gap-1.5 px-0.5 pt-0.5 text-[10px]">
+                <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-0.5">
+                  <button
+                    onClick={() => onChangeTagDisplayMode("highlight")}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      tagDisplayMode === "highlight"
+                        ? "bg-[var(--accent)] text-white font-medium"
+                        : "text-[var(--muted)] hover:text-[var(--text)]"
+                    }`}
+                    title="保留完整拓扑，高亮选中标签线路"
+                  >
+                    高亮线路
+                  </button>
+                  <button
+                    onClick={() => onChangeTagDisplayMode("filter")}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      tagDisplayMode === "filter"
+                        ? "bg-[var(--accent)] text-white font-medium"
+                        : "text-[var(--muted)] hover:text-[var(--text)]"
+                    }`}
+                    title="仅展示匹配标签的子图（外部前置虚线保留）"
+                  >
+                    仅看子图
+                  </button>
+                </div>
+
+                {selectedTagIds.length >= 2 && (
+                  <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg)] p-0.5 ml-auto">
+                    <button
+                      onClick={() => onChangeTagMatchMode("any")}
+                      className={`px-1.5 py-0.5 rounded transition-colors ${
+                        tagMatchMode === "any"
+                          ? "bg-sky-500/25 text-sky-300 font-medium"
+                          : "text-[var(--muted)] hover:text-[var(--text)]"
+                      }`}
+                      title="匹配任意一个选中标签（并集）"
+                    >
+                      并集
+                    </button>
+                    <button
+                      onClick={() => onChangeTagMatchMode("all")}
+                      className={`px-1.5 py-0.5 rounded transition-colors ${
+                        tagMatchMode === "all"
+                          ? "bg-amber-500/25 text-amber-300 font-medium"
+                          : "text-[var(--muted)] hover:text-[var(--text)]"
+                      }`}
+                      title="同时包含所有选中标签（交集）"
+                    >
+                      交集
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Active Focus ("YOU ARE HERE") */}
         {focusList.length > 0 && (

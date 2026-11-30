@@ -25,6 +25,7 @@ import {
   FileCode2,
   GitMerge,
   Scissors,
+  Tag,
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
@@ -52,7 +53,11 @@ import {
 } from "../api.js";
 import type { ChapterPartition, SingleHtmlChapterViewState } from "../../core/chapters.js";
 import { formatDepExpr } from "../../core/deps.js";
-import type { DerivedState } from "../../core/schema.js";
+import {
+  resolveTagColor,
+  resolveTagLabel,
+  type DerivedState,
+} from "../../core/schema.js";
 import { MarkdownView } from "./MarkdownView.js";
 
 interface NodeInspectorProps {
@@ -354,6 +359,7 @@ export function NodeInspector({
   // Agent briefing preview (for read-only Tab 3 in offline HTML & quick copy)
   const [scopedBriefingMd, setScopedBriefingMd] = useState("");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [newTagInput, setNewTagInput] = useState("");
 
   useEffect(() => {
     if (!nv) return;
@@ -1010,6 +1016,28 @@ export function NodeInspector({
             </span>
           )}
         </div>
+
+        {/* Colored Tag Pills Row */}
+        {nv.effectiveTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {nv.effectiveTags.map((tagId) => {
+              const color = resolveTagColor(tagId, evaluated.doc.tag_defs);
+              const label = resolveTagLabel(tagId, evaluated.doc.tag_defs);
+              const isOwn = (nv.node.tags ?? []).includes(tagId);
+              return (
+                <span
+                  key={tagId}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-white shadow-sm"
+                  style={{ backgroundColor: color }}
+                  title={isOwn ? `节点标签 #${label}` : `继承自轨道的标签 #${label}`}
+                >
+                  <span>#{label}</span>
+                  {!isOwn && <span className="opacity-75 text-[9px]">(轨)</span>}
+                </span>
+              );
+            })}
+          </div>
+        )}
 
         {/* Open Conflict Callout Banner (if multiple harnesses collided on this node) */}
         {(() => {
@@ -1704,6 +1732,143 @@ export function NodeInspector({
                     />
                   </div>
                 )}
+              </section>
+
+              {/* Tags / Ownership & Sub-Topic Labeling */}
+              <section className="p-3 rounded-lg bg-[var(--surface-2)]/55 border border-[var(--border)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text)]">
+                    <Tag className="w-3.5 h-3.5 text-sky-400" />
+                    <span>课题归属 / 标签 (Tags)</span>
+                  </div>
+                  {(nv.node.tags?.length ?? 0) > 0 &&
+                    (nv.downstreamClosure.length > 0 ||
+                      nv.softOut.some((e) => e.type === "spawns")) && (
+                      <button
+                        disabled={saving}
+                        onClick={() =>
+                          void handlePatch(
+                            {
+                              tags: nv.node.tags ?? [],
+                              cascadeTagsToDownstream: true,
+                            },
+                            `已将标签同步至下游子课题节点`,
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[10px] font-medium text-sky-300 transition-colors"
+                        title="将本节点的所有标签批量添加到所有下游（depends_on / spawns）子课题节点"
+                      >
+                        同步到下游子课题
+                      </button>
+                    )}
+                </div>
+
+                {/* Current own tags (removable) */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(nv.node.tags ?? []).length === 0 ? (
+                    <span className="text-[11px] text-[var(--muted)]">
+                      暂未打标签（可标记如「我」「学长」「子课题A」以区分交叉线路）
+                    </span>
+                  ) : (
+                    (nv.node.tags ?? []).map((tagId) => {
+                      const color = resolveTagColor(tagId, evaluated.doc.tag_defs);
+                      const label = resolveTagLabel(tagId, evaluated.doc.tag_defs);
+                      return (
+                        <span
+                          key={tagId}
+                          className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11px] font-semibold text-white"
+                          style={{ backgroundColor: color }}
+                        >
+                          <span>#{label}</span>
+                          <button
+                            disabled={saving}
+                            onClick={() =>
+                              void handlePatch(
+                                { removeTags: [tagId] },
+                                `已移除标签 #${label}`,
+                              )
+                            }
+                            className="p-0.5 rounded-full hover:bg-black/25 transition-colors"
+                            title={`移除 #${label}`}
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Quick-pick existing project tags */}
+                {evaluated.stats.tagSummary.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] text-[var(--muted)]">快速选择已有标签：</div>
+                    <div className="flex flex-wrap gap-1">
+                      {evaluated.stats.tagSummary.map((t) => {
+                        const hasTag = (nv.node.tags ?? []).includes(t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            disabled={saving}
+                            onClick={() =>
+                              void handlePatch(
+                                hasTag ? { removeTags: [t.id] } : { addTags: [t.id] },
+                                hasTag ? `已移除标签 #${t.label}` : `已添加标签 #${t.label}`,
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] border transition-colors ${
+                              hasTag
+                                ? "opacity-50 border-[var(--border)] text-[var(--muted)]"
+                                : "border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent)]"
+                            }`}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: t.color }}
+                            />
+                            <span>
+                              {hasTag ? "✓ " : "+ "}
+                              {t.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Add new tag input */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const parts = newTagInput
+                      .split(/[,，\s]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (parts.length === 0) return;
+                    setNewTagInput("");
+                    void handlePatch(
+                      { addTags: parts },
+                      `已添加标签 ${parts.map((p) => `#${p}`).join(" ")}`,
+                    );
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    value={newTagInput}
+                    onChange={(e) => setNewTagInput(e.target.value)}
+                    placeholder="输入新标签（如 我、学长、子课题B，逗号分隔）"
+                    className="flex-1 px-2.5 py-1.5 rounded-md bg-[var(--bg)] border border-[var(--border)] text-xs focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={saving || !newTagInput.trim()}
+                    className="px-2.5 py-1.5 rounded-md bg-[var(--accent)] hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    添加
+                  </button>
+                </form>
               </section>
 
               {/* Layer 1 & Layer 2 Presentation Controls (Author chooses how viewers see Tab 1!) */}

@@ -21,6 +21,7 @@ export interface AgentContextOptions {
   budget?: ContextBudget;
   focusNodeId?: string;
   trackId?: string;
+  tagId?: string;
 }
 
 export interface BriefNodeSummary {
@@ -31,6 +32,7 @@ export interface BriefNodeSummary {
   depth: number | null;
   progress?: number;
   owner?: string;
+  tags?: string[];
   onCriticalPath: boolean;
   unlocksCount: number;
   summary?: string;
@@ -133,6 +135,7 @@ function toBriefNode(nv: NodeEvalView): BriefNodeSummary {
     depth: nv.depth,
     progress: nv.node.progress,
     owner: nv.node.owner,
+    tags: nv.effectiveTags.length > 0 ? nv.effectiveTags : undefined,
     onCriticalPath: nv.onCriticalPath,
     unlocksCount: nv.unlocksCount,
     summary: nv.node.summary,
@@ -162,11 +165,15 @@ export function buildAgentBriefing(
   evaluated: EvaluatedTree,
   options: AgentContextOptions = {},
 ): AgentBriefing {
-  const { focusNodeId, trackId } = options;
+  const { focusNodeId, trackId, tagId } = options;
 
   const nodeViews = evaluated.orderedNodeIds
     .map((id) => evaluated.nodesById[id]!)
-    .filter((nv) => (!trackId ? true : nv.node.track === trackId));
+    .filter((nv) => {
+      if (trackId && nv.node.track !== trackId) return false;
+      if (tagId && !nv.effectiveTags.includes(tagId)) return false;
+      return true;
+    });
 
   const focusSet = new Set<string>([
     ...evaluated.stats.activeFocusIds,
@@ -216,7 +223,11 @@ export function buildAgentBriefing(
 
   const readyFrontier = evaluated.stats.readyFrontierIds
     .map((id) => evaluated.nodesById[id]!)
-    .filter((nv) => (!trackId ? true : nv.node.track === trackId))
+    .filter((nv) => {
+      if (trackId && nv.node.track !== trackId) return false;
+      if (tagId && !nv.effectiveTags.includes(tagId)) return false;
+      return true;
+    })
     .map(toBriefNode);
 
   const parallelActive = nodeViews

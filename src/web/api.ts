@@ -20,8 +20,8 @@ import type {
 import { inferContentKind } from "../core/schema.js";
 import type { ResolvedStatusTreeSettings } from "../core/conflicts.js";
 import { resolveSettings } from "../core/conflicts.js";
-import type { EvaluatedTree as EvalTree } from "../core/engine.js";
-import type { GraphViewModel as GVM } from "../core/graphView.js";
+import type { EvaluatedTree as EvalTree, TagSummaryItem } from "../core/engine.js";
+import type { GraphViewModel as GVM, TagMatchMode } from "../core/graphView.js";
 import type { AgentBriefing as Briefing, ContextBudget as Budget } from "../core/context.js";
 import type {
   ExportedAssetEntry,
@@ -77,6 +77,8 @@ export type {
   FieldChange,
   NodeDiffEntry,
   TreeDiffEvent,
+  TagSummaryItem,
+  TagMatchMode,
 };
 
 export interface ServerStateResponse {
@@ -302,6 +304,8 @@ export function collectNodeContentItems(
 
 export async function fetchState(params: {
   trackId?: string | null;
+  tagIds?: string[] | null;
+  tagMatchMode?: TagMatchMode;
   healthMode?: boolean;
   includeSoftEdges?: boolean;
   hideDeferred?: boolean;
@@ -310,6 +314,8 @@ export async function fetchState(params: {
     const emb = window.__STATUSTREE_EMBEDDED__;
     const graph = buildGraphViewModel(emb.evaluated, {
       trackId: params.trackId ?? null,
+      tagIds: params.tagIds ?? null,
+      tagMatchMode: params.tagMatchMode ?? "any",
       healthMode: params.healthMode ?? false,
       includeSoftEdges: params.includeSoftEdges ?? true,
       hideDeferred: params.hideDeferred ?? false,
@@ -328,6 +334,10 @@ export async function fetchState(params: {
 
   const qs = new URLSearchParams();
   if (params.trackId) qs.set("trackId", params.trackId);
+  if (params.tagIds && params.tagIds.length > 0) {
+    qs.set("tagIds", params.tagIds.join(","));
+  }
+  if (params.tagMatchMode === "all") qs.set("tagMatchMode", "all");
   if (params.healthMode) qs.set("healthMode", "true");
   if (params.includeSoftEdges === false) qs.set("includeSoftEdges", "false");
   if (params.hideDeferred) qs.set("hideDeferred", "true");

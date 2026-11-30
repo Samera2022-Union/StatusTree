@@ -34,6 +34,7 @@ export function AddNodeModal({
   const [status, setStatus] = useState<NodeStatus>("planned");
   const [priority, setPriority] = useState<Priority>("normal");
   const [owner, setOwner] = useState("local-agent");
+  const [tagsText, setTagsText] = useState("");
   const [dependsExpr, setDependsExpr] = useState("");
   const [summary, setSummary] = useState("");
   const [nextAction, setNextAction] = useState("");
@@ -63,6 +64,10 @@ export function AddNodeModal({
     try {
       const parsedDeps = dependsExpr.trim() ? parseDepExprString(dependsExpr.trim()) : null;
       setSubmitting(true);
+      const parsedTags = tagsText
+        .split(/[,，\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       await createNodeApi({
         id: cleanId,
         track,
@@ -71,6 +76,7 @@ export function AddNodeModal({
         status,
         priority,
         owner: owner.trim() || undefined,
+        tags: parsedTags.length > 0 ? parsedTags : undefined,
         summary: summary.trim() || undefined,
         next_action: nextAction.trim() || undefined,
         depends_on: parsedDeps,
@@ -196,6 +202,46 @@ export function AddNodeModal({
                 className="w-full rounded-md bg-[var(--bg)] border border-[var(--border)] px-2 py-1.5"
               />
             </label>
+          </div>
+
+          {/* Tags */}
+          <div className="space-y-1.5">
+            <span className="text-[var(--muted)]">
+              标签 / 归属线路 (逗号或空格分隔，例如：我, 学长, 子课题B)
+            </span>
+            <input
+              value={tagsText}
+              onChange={(e) => setTagsText(e.target.value)}
+              placeholder="例如: 我, 课题B"
+              className="w-full rounded-md bg-[var(--bg)] border border-[var(--border)] px-2.5 py-1.5"
+            />
+            {evaluated.stats.tagSummary.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {evaluated.stats.tagSummary.map((t) => (
+                  <button
+                    type="button"
+                    key={t.id}
+                    onClick={() =>
+                      setTagsText((prev) => {
+                        const existing = prev
+                          .split(/[,，\s]+/)
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        if (existing.includes(t.id)) return prev;
+                        return [...existing, t.id].join(", ");
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[10px] hover:border-[var(--accent)]"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: t.color }}
+                    />
+                    + {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* DepExpr Builder */}

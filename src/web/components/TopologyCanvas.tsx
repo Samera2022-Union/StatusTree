@@ -9,10 +9,18 @@ import {
   ExternalLink,
   ScanSearch,
 } from "lucide-react";
-import type { EvaluatedTree, GraphViewModel } from "../api.js";
+import type { EvaluatedTree, GraphViewModel, TagMatchMode } from "../api.js";
 import type { ChapterPartition } from "../../core/chapters.js";
-import type { DerivedState } from "../../core/schema.js";
-import { collectGraphTaskChainIds, toGraphNodeId } from "../../core/graphView.js";
+import {
+  resolveTagColor,
+  resolveTagLabel,
+  type DerivedState,
+} from "../../core/schema.js";
+import {
+  collectGraphTaskChainIds,
+  nodeMatchesTagFilter,
+  toGraphNodeId,
+} from "../../core/graphView.js";
 import { STATUSTREE_GITHUB_URL } from "../../core/exporters.js";
 import {
   computeSwimlaneLayout,
@@ -44,6 +52,8 @@ interface TopologyCanvasProps {
   onSelectNode: (nodeId: string | null) => void;
   onQuickToggleComplete?: (nodeId: string, currentState: DerivedState) => void;
   highlightCriticalPath: boolean;
+  highlightTagIds?: string[];
+  tagMatchMode?: TagMatchMode;
   dimmedNodeIds?: Set<string>;
   recentlyChangedNodeIds?: Set<string>;
   filterKey: string;
@@ -55,6 +65,7 @@ interface HoverTooltip {
   state: DerivedState;
   trackName: string;
   trackColor?: string;
+  tags?: string[];
   summary?: string;
   blockerSummary?: string | null;
   stopReason?: string;
@@ -180,6 +191,8 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       onSelectNode,
       onQuickToggleComplete,
       highlightCriticalPath,
+      highlightTagIds = [],
+      tagMatchMode = "any",
       dimmedNodeIds,
       recentlyChangedNodeIds,
       filterKey,
@@ -189,6 +202,7 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<cytoscape.Core | null>(null);
     const svgGroupRef = useRef<SVGGElement | null>(null);
+    const tagOverlayGroupRef = useRef<SVGGElement | null>(null);
     const lastFilterKeyRef = useRef<string>("");
     const isPointerDownRef = useRef<boolean>(false);
     const prevSelectedNodeIdRef = useRef<string | null>(selectedNodeId);
@@ -262,11 +276,11 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       const cy = cyRef.current;
       if (!cy) return;
       setZoomPct(Math.round(cy.zoom() * 100));
-      const g = svgGroupRef.current;
-      if (!g) return;
       const pan = cy.pan();
       const zoom = cy.zoom();
-      g.setAttribute("transform", `translate(${pan.x}, ${pan.y}) scale(${zoom})`);
+      const tf = `translate(${pan.x}, ${pan.y}) scale(${zoom})`;
+      if (svgGroupRef.current) svgGroupRef.current.setAttribute("transform", tf);
+      if (tagOverlayGroupRef.current) tagOverlayGroupRef.current.setAttribute("transform", tf);
     };
 
     const runZoomToReadable = (explicitTargetId?: string | null) => {
@@ -996,6 +1010,38 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             } as never,
           },
           {
+            selector: "node.tag-dimmed",
+            style: {
+              opacity: 0.22,
+            },
+          },
+          {
+            selector: "edge.tag-dimmed",
+            style: {
+              opacity: 0.14,
+              "text-opacity": 0,
+            } as never,
+          },
+          {
+            selector: "node.tag-highlighted",
+            style: {
+              opacity: 1,
+              "underlay-color": "#38bdf8",
+              "underlay-padding": 6,
+              "underlay-opacity": 0.28,
+              "z-index": 27,
+            } as never,
+          },
+          {
+            selector: "edge.tag-highlighted",
+            style: {
+              opacity: 0.96,
+              "text-opacity": 1,
+              width: 2.5,
+              "z-index": 27,
+            } as never,
+          },
+          {
             selector: "node.recently-changed",
             style: {
               "border-color": "#22d3ee",
@@ -1123,6 +1169,7 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             state: node.data("state"),
             trackName: node.data("trackName"),
             trackColor: node.data("trackColor"),
+            tags: nv?.effectiveTags,
             summary: nv?.node.summary,
             blockerSummary: nv?.blockerSummary,
             stopReason: nv?.node.stop_reason,
@@ -1193,6 +1240,39 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
         }
       }
     }, [highlightCriticalPath, graph]);
+
+    // Update tag-line highlight overlay without tearing down Cytoscape
+    useEffect(() => {
+      const cy = cyRef.current;
+      if (!cy || !graph) return;
+      cy.elements().removeClass("tag-highlighted tag-dimmed");
+      if (highlightTagIds.length === 0) return;
+
+      const matchedGraphIds = new Set<string>();
+      for (const n of graph.nodes) {
+        if (n.type === "node" && nodeMatchesTagFilter(n.tags, highlightTagIds, tagMatchMode)) {
+          matchedGraphIds.add(n.id);
+        }
+      }
+      cy.batch(() => {
+        cy.nodes().forEach((node) => {
+          if (node.data("kind") === "node") {
+            node.addClass(matchedGraphIds.has(node.id()) ? "tag-highlighted" : "tag-dimmed");
+          } else {
+            const connected = node.neighborhood("node[kind='node']");
+            const allMatch =
+              connected.length > 0 &&
+              connected.some((cn) => matchedGraphIds.has((cn as cytoscape.NodeSingular).id()));
+            node.addClass(allMatch ? "tag-highlighted" : "tag-dimmed");
+          }
+        });
+        cy.edges().forEach((edge) => {
+          const srcMatch = matchedGraphIds.has(edge.source().id());
+          const dstMatch = matchedGraphIds.has(edge.target().id());
+          edge.addClass(srcMatch && dstMatch ? "tag-highlighted" : "tag-dimmed");
+        });
+      });
+    }, [highlightTagIds, tagMatchMode, graph]);
 
     // Update phased-chapter dimming overlay without tearing down Cytoscape
     useEffect(() => {
@@ -1397,6 +1477,94 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
         {/* Cytoscape Canvas */}
         <div ref={containerRef} className="relative z-10 w-full h-full" />
 
+        {/* Synchronized Foreground Tag Pills Overlay (swimlane layouts) */}
+        {isSwimlane && swimlaneLayout && graph && (
+          <svg
+            className="absolute inset-0 w-full h-full pointer-events-none select-none z-20"
+            aria-hidden="true"
+          >
+            <g ref={tagOverlayGroupRef}>
+              {graph.nodes.map((n) => {
+                if (n.type !== "node" || n.tags.length === 0) return null;
+                const pos = swimlaneLayout.positions[n.id];
+                if (!pos) return null;
+                const isTagDimmed =
+                  highlightTagIds.length > 0 &&
+                  !nodeMatchesTagFilter(n.tags, highlightTagIds, tagMatchMode);
+                const isChapterDimmed = dimmedNodeIds?.has(n.nodeId) ?? false;
+                const pillOpacity = isTagDimmed ? 0.2 : isChapterDimmed ? 0.3 : 1;
+
+                const maxShown = 3;
+                const shown = n.tags.slice(0, maxShown);
+                const overflow = n.tags.length - shown.length;
+                const pillItems = [
+                  ...shown.map((tagId) => ({
+                    id: tagId,
+                    text: `#${resolveTagLabel(tagId, evaluated?.doc.tag_defs)}`,
+                    color: resolveTagColor(tagId, evaluated?.doc.tag_defs),
+                  })),
+                  ...(overflow > 0
+                    ? [{ id: "__more", text: `+${overflow}`, color: "#64748b" }]
+                    : []),
+                ];
+
+                const nw = LAYOUT_CONSTANTS.NODE_W;
+                const nh = LAYOUT_CONSTANTS.NODE_H;
+                const pillY = pos.y - nh / 2 - 9;
+                let rightEdge = pos.x + nw / 2 - 4;
+
+                const rects: Array<{
+                  key: string;
+                  x: number;
+                  w: number;
+                  text: string;
+                  color: string;
+                }> = [];
+                for (let i = pillItems.length - 1; i >= 0; i--) {
+                  const item = pillItems[i]!;
+                  let visualLen = 0;
+                  for (const ch of item.text) {
+                    visualLen += ch.charCodeAt(0) > 255 ? 9 : 5.6;
+                  }
+                  const pw = Math.max(24, Math.round(visualLen + 10));
+                  const px = rightEdge - pw;
+                  rects.push({ key: item.id, x: px, w: pw, text: item.text, color: item.color });
+                  rightEdge = px - 3;
+                }
+
+                return (
+                  <g key={`tags-${n.id}`} opacity={pillOpacity}>
+                    {rects.map((r) => (
+                      <g key={r.key}>
+                        <rect
+                          x={r.x}
+                          y={pillY}
+                          width={r.w}
+                          height={15}
+                          rx={7.5}
+                          fill={r.color}
+                          stroke={dark ? "#0f1013" : "#f8fafc"}
+                          strokeWidth={1.5}
+                        />
+                        <text
+                          x={r.x + r.w / 2}
+                          y={pillY + 10.5}
+                          textAnchor="middle"
+                          fontSize={8.5}
+                          fontWeight={700}
+                          fill="#ffffff"
+                        >
+                          {r.text}
+                        </text>
+                      </g>
+                    ))}
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+        )}
+
         {isEmpty && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[var(--muted)] pointer-events-none z-20">
             <p className="text-sm font-medium">当前过滤条件下没有可展示的节点</p>
@@ -1428,6 +1596,23 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               {tooltip.activeFocus ? "🎯 " : ""}
               {tooltip.label}
             </div>
+            {tooltip.tags && tooltip.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {tooltip.tags.map((tagId) => {
+                  const color = resolveTagColor(tagId, evaluated?.doc.tag_defs);
+                  const label = resolveTagLabel(tagId, evaluated?.doc.tag_defs);
+                  return (
+                    <span
+                      key={tagId}
+                      className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-white"
+                      style={{ backgroundColor: color }}
+                    >
+                      #{label}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
             {tooltip.state === "suspended" && (
               <div className="text-purple-400 font-medium">⏸ 当前已暂停</div>
             )}

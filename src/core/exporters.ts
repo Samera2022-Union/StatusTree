@@ -16,7 +16,13 @@ import {
   LAYOUT_CONSTANTS,
   type SwimlaneGroupBy,
 } from "./layout.js";
-import { serializeStatusTreeDoc, type ContentKind, type DerivedState } from "./schema.js";
+import {
+  resolveTagColor,
+  resolveTagLabel,
+  serializeStatusTreeDoc,
+  type ContentKind,
+  type DerivedState,
+} from "./schema.js";
 
 export type HtmlPackageMode = "inline" | "bundle";
 
@@ -294,8 +300,10 @@ export function exportMermaid(
         (n.state === "in_progress" || n.state === "suspended") && n.progress !== undefined
           ? ` (${n.progress}%)`
           : "";
+      const tagsSuffix =
+        n.tags.length > 0 ? ` [${n.tags.map((t) => `#${t}`).join(" ")}]` : "";
       const label = escapeMermaidText(
-        `${focusPrefix}${n.label}${progSuffix}`,
+        `${focusPrefix}${n.label}${progSuffix}${tagsSuffix}`,
       );
       lines.push(`    ${mId}["${label}"]`);
     }
@@ -832,6 +840,38 @@ export function exportSvg(
       out.push(
         `  <text x="${pos.x}" y="${pos.y + 18}" text-anchor="middle" font-family="${fontSans}" font-size="9.2" font-weight="500" fill="${stCol.fg}" opacity="0.88">${escapeXml(badge)}</text>`,
       );
+    }
+
+    // Color-coded tag pills anchored along the top-right edge of the node card
+    if (n.tags.length > 0) {
+      const maxShown = 3;
+      const shown = n.tags.slice(0, maxShown);
+      const overflow = n.tags.length - shown.length;
+      const pillItems = [
+        ...shown.map((tagId) => ({
+          text: `#${resolveTagLabel(tagId, evaluated.doc.tag_defs)}`,
+          color: resolveTagColor(tagId, evaluated.doc.tag_defs),
+        })),
+        ...(overflow > 0 ? [{ text: `+${overflow}`, color: "#64748b" }] : []),
+      ];
+      let rightEdge = pos.x + nw / 2 - 4;
+      const pillY = pos.y - nh / 2 - 9;
+      for (let i = pillItems.length - 1; i >= 0; i--) {
+        const item = pillItems[i]!;
+        let visualLen = 0;
+        for (const ch of item.text) {
+          visualLen += ch.charCodeAt(0) > 255 ? 9 : 5.6;
+        }
+        const pw = Math.max(24, Math.round(visualLen + 10));
+        const px = rightEdge - pw;
+        out.push(
+          `  <rect x="${px.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pw}" height="15" rx="7.5" fill="${item.color}" stroke="${pal.bg}" stroke-width="1.5"/>`,
+        );
+        out.push(
+          `  <text x="${(px + pw / 2).toFixed(1)}" y="${(pillY + 10.5).toFixed(1)}" text-anchor="middle" font-family="${fontSans}" font-size="8.5" font-weight="700" fill="#ffffff">${escapeXml(item.text)}</text>`,
+        );
+        rightEdge = px - 3;
+      }
     }
   }
 

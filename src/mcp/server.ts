@@ -255,6 +255,22 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
         .array(z.string())
         .optional()
         .describe("Relative or absolute file paths of reports/scripts/figures/videos to link"),
+      tags: z
+        .array(z.string())
+        .optional()
+        .describe("Replace node tags (e.g. ['我', '学长', '课题B']) to mark ownership or overlapping sub-topics"),
+      add_tags: z
+        .array(z.string())
+        .optional()
+        .describe("Append tag(s) to this node without removing existing ones"),
+      remove_tags: z
+        .array(z.string())
+        .optional()
+        .describe("Remove specific tag(s) from this node"),
+      cascade_tags_to_downstream: z
+        .boolean()
+        .optional()
+        .describe("When true, also apply tags/add_tags/remove_tags to all downstream depends_on/spawns sub-topic nodes"),
       add_contents: z
         .array(
           z.object({
@@ -312,6 +328,10 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
           mergeMetrics: args.merge_metrics,
           addArtifacts: args.add_artifacts,
           addContents: args.add_contents,
+          tags: args.tags,
+          addTags: args.add_tags,
+          removeTags: args.remove_tags,
+          cascadeTagsToDownstream: args.cascade_tags_to_downstream,
           depends_on:
             args.depends_on !== undefined
               ? parseDepExprString(args.depends_on)
@@ -405,6 +425,7 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
         .optional()
         .describe("Optional boolean dependency expression, e.g. 'step0 AND (t1 OR t2)'"),
       artifacts: z.array(z.string()).optional(),
+      tags: z.array(z.string()).optional().describe("Optional tags (e.g. ['我', '课题B'])"),
       relations: z
         .array(
           z.object({
@@ -430,6 +451,7 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
         next_action: args.next_action,
         depends_on: args.depends_on ? parseDepExprString(args.depends_on) : null,
         artifacts: args.artifacts,
+        tags: args.tags,
         relations: args.relations,
       });
       saveTreeDoc(treePath, result.doc);

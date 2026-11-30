@@ -311,6 +311,22 @@ function diffNodePair(beforeNv: NodeEvalView, afterNv: NodeEvalView): NodeDiffEn
       summary: `${b.priority ?? "normal"} → ${a.priority ?? "normal"}`,
     });
   }
+  const beforeTags = b.tags ?? [];
+  const afterTags = a.tags ?? [];
+  if (JSON.stringify(beforeTags) !== JSON.stringify(afterTags)) {
+    const added = afterTags.filter((t) => !beforeTags.includes(t));
+    const removed = beforeTags.filter((t) => !afterTags.includes(t));
+    const parts: string[] = [];
+    if (added.length > 0) parts.push(`+${added.map((t) => `#${t}`).join(" ")}`);
+    if (removed.length > 0) parts.push(`-${removed.map((t) => `#${t}`).join(" ")}`);
+    fields.push({
+      field: "tags",
+      label: "标签",
+      before: beforeTags,
+      after: afterTags,
+      summary: parts.join(" · ") || "已更新标签",
+    });
+  }
 
   // 6. Summary / Next Action / Human Note
   if ((b.summary ?? "") !== (a.summary ?? "")) {

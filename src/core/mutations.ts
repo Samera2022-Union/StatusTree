@@ -8,6 +8,7 @@ import { normalizeDepExpr, purgeNodeRef } from "./deps.js";
 import { evaluateTree } from "./engine.js";
 import {
   NODE_STATUSES,
+  normalizeTagList,
   type ContentBinding,
   type ContentPresentation,
   type DepExpr,
@@ -90,6 +91,10 @@ export interface UpdateNodePatch {
   contents?: ContentBinding[];
   addContents?: ContentBinding[];
   tags?: string[];
+  addTags?: string[];
+  removeTags?: string[];
+  /** When true, propagates node's tags (or addTags) to all downstream `depends_on` / `spawns` descendants */
+  cascadeTagsToDownstream?: boolean;
   depends_on?: DepExpr | null;
   relations?: NodeRelation[];
 }
@@ -227,7 +232,19 @@ export function updateNode(
     node.contents = [...(node.contents ?? []), ...patch.addContents];
   }
   if (patch.tags !== undefined) {
-    node.tags = [...patch.tags];
+    const clean = normalizeTagList(patch.tags);
+    if (clean.length > 0) node.tags = clean;
+    else delete node.tags;
+  }
+  if (patch.addTags && patch.addTags.length > 0) {
+    const merged = normalizeTagList([...(node.tags ?? []), ...patch.addTags]);
+    if (merged.length > 0) node.tags = merged;
+  }
+  if (patch.removeTags && patch.removeTags.length > 0) {
+    const removeSet = new Set(normalizeTagList(patch.removeTags));
+    const remaining = (node.tags ?? []).filter((t) => !removeSet.has(t));
+    if (remaining.length > 0) node.tags = remaining;
+    else delete node.tags;
   }
   if (patch.depends_on !== undefined) {
     node.depends_on = patch.depends_on ? normalizeDepExpr(patch.depends_on) : null;
@@ -236,10 +253,70 @@ export function updateNode(
     node.relations = [...patch.relations];
   }
 
+  const now = nowIso();
   node.node_revision = (node.node_revision ?? 0) + 1;
   if (options.actor) node.last_modified_by = options.actor;
-  node.updated_at = nowIso();
-  return finalizeMutation(doc, next, [nodeId]);
+  node.updated_at = now;
+
+  const changedNodeIds = [nodeId];
+  if (patch.cascadeTagsToDownstream) {
+    const tagsToAdd =
+      patch.addTags && patch.addTags.length > 0
+        ? normalizeTagList(patch.addTags)
+        : normalizeTagList(node.tags);
+    const tagsToRemove =
+      patch.removeTags && patch.removeTags.length > 0
+        ? new Set(normalizeTagList(patch.removeTags))
+        : null;
+
+    if (tagsToAdd.length > 0 || (tagsToRemove && tagsToRemove.size > 0)) {
+      const ev = evaluateTree(next);
+      const visited = new Set<string>();
+      const queue: string[] = [];
+      const enqueue = (id: string) => {
+        const nv = ev.nodesById[id];
+        if (!nv) return;
+        for (const succ of nv.successors) {
+          if (!visited.has(succ) && succ !== nodeId) {
+            visited.add(succ);
+            queue.push(succ);
+          }
+        }
+        for (const soft of nv.softOut) {
+          if (soft.type === "spawns" && !visited.has(soft.to) && soft.to !== nodeId) {
+            visited.add(soft.to);
+            queue.push(soft.to);
+          }
+        }
+      };
+      enqueue(nodeId);
+      let head = 0;
+      while (head < queue.length) {
+        enqueue(queue[head++]!);
+      }
+
+      for (const descId of visited) {
+        const desc = next.nodes.find((n) => n.id === descId);
+        if (!desc) continue;
+        let nextTags = normalizeTagList([...(desc.tags ?? []), ...tagsToAdd]);
+        if (tagsToRemove) {
+          nextTags = nextTags.filter((t) => !tagsToRemove.has(t));
+        }
+        const prevSerialized = JSON.stringify(desc.tags ?? []);
+        const nextSerialized = JSON.stringify(nextTags);
+        if (prevSerialized !== nextSerialized) {
+          if (nextTags.length > 0) desc.tags = nextTags;
+          else delete desc.tags;
+          desc.node_revision = (desc.node_revision ?? 0) + 1;
+          if (options.actor) desc.last_modified_by = options.actor;
+          desc.updated_at = now;
+          changedNodeIds.push(descId);
+        }
+      }
+    }
+  }
+
+  return finalizeMutation(doc, next, changedNodeIds);
 }
 
 export function setFocusNode(
@@ -338,7 +415,10 @@ export function addNode(doc: StatusTreeDoc, input: AddNodeInput): MutationSummar
     metrics: input.metrics,
     artifacts: input.artifacts,
     contents: input.contents,
-    tags: input.tags,
+    tags: (() => {
+      const clean = normalizeTagList(input.tags);
+      return clean.length > 0 ? clean : undefined;
+    })(),
     depends_on: input.depends_on ? normalizeDepExpr(input.depends_on) : null,
     relations: input.relations,
     order: maxOrder + 1,

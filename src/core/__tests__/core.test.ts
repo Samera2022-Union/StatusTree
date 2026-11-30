@@ -389,6 +389,73 @@ describe("DAG evaluation engine", () => {
     ).toBe(true);
   });
 
+  it("supports multi-line overlapping tags, track tag inheritance, intersection filtering, cascade tagging, and SVG/Mermaid tag rendering", () => {
+    let doc = parseStatusTreeDoc({
+      version: 1,
+      project: { id: "tag-demo", name: "Overlapping Research Lines" },
+      tag_defs: [
+        { id: "我", label: "我的主线", color: "#38bdf8" },
+        { id: "学长", label: "学长主线", color: "#f97316" },
+      ],
+      tracks: [
+        { id: "shared", name: "共享底座", order: 0 },
+        { id: "sub-mine", name: "我的子课题", order: 1, tags: ["子课题A"] },
+        { id: "sub-senior", name: "学长副课题", order: 2 },
+      ],
+      nodes: [
+        { id: "base", track: "shared", title: "公共底座", status: "completed", tags: ["我", "学长"] },
+        { id: "mine-1", track: "sub-mine", title: "我的实验1", status: "in_progress", depends_on: "base", tags: ["我"] },
+        { id: "mine-2", track: "sub-mine", title: "我的实验2", status: "planned", depends_on: "mine-1" },
+        { id: "senior-1", track: "sub-senior", title: "学长实验1", status: "completed", depends_on: "base", tags: ["学长"] },
+      ],
+    });
+
+    // Track tag inheritance + node tag union
+    let ev = evaluateTree(doc);
+    expect(ev.nodesById["mine-1"]!.effectiveTags).toEqual(["子课题A", "我"]);
+    expect(ev.nodesById["mine-2"]!.effectiveTags).toEqual(["子课题A"]);
+    expect(ev.stats.tagSummary.find((t) => t.id === "我")).toMatchObject({
+      label: "我的主线",
+      color: "#38bdf8",
+      count: 2,
+    });
+
+    // Cascade tagging from mine-1 propagates "我" to downstream mine-2
+    const cascaded = updateNode(doc, "mine-1", {
+      addTags: ["我"],
+      cascadeTagsToDownstream: true,
+    });
+    doc = cascaded.doc;
+    expect(cascaded.changedNodeIds).toEqual(expect.arrayContaining(["mine-1", "mine-2"]));
+    ev = evaluateTree(doc);
+    expect(ev.nodesById["mine-2"]!.effectiveTags).toEqual(["子课题A", "我"]);
+
+    // Filter mode: intersection ("all") of ["我", "学长"] isolates only the shared node `base`
+    const intersectGraph = buildGraphViewModel(ev, {
+      tagIds: ["我", "学长"],
+      tagMatchMode: "all",
+    });
+    const intersectNodes = intersectGraph.nodes.filter((n) => n.type === "node");
+    expect(intersectNodes.map((n) => n.nodeId)).toEqual(["base"]);
+
+    // Filter mode: ["学长"] includes base + senior-1, excludes mine-1 / mine-2
+    const seniorGraph = buildGraphViewModel(ev, {
+      tagIds: ["学长"],
+      tagMatchMode: "any",
+    });
+    const seniorNodes = seniorGraph.nodes.filter((n) => n.type === "node");
+    expect(seniorNodes.map((n) => n.nodeId)).toEqual(["base", "senior-1"]);
+
+    // Mermaid & SVG exports render tags visibly
+    const mermaid = exportMermaid(ev);
+    expect(mermaid).toContain("[#我 #学长]");
+    const svg = exportSvg(ev, { groupBy: "track", dark: true });
+    expect(svg).toContain("#我的主线");
+    expect(svg).toContain("#学长主线");
+    expect(svg).toContain("#38bdf8");
+    expect(svg).toContain("#f97316");
+  });
+
   it("marks incomplete OR branch as obsolete when alternative succeeded", () => {
     const doc = makeDoc([
       { id: "opt1", track: "main", title: "Option 1", status: "planned" },

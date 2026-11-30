@@ -184,11 +184,67 @@ export interface NodeRelation {
   label?: string;
 }
 
+export interface TagDef {
+  id: string;
+  label?: string;
+  color?: string;
+  description?: string;
+}
+
+export const TAG_COLOR_PALETTE = [
+  "#38bdf8", // sky
+  "#f97316", // orange
+  "#a855f7", // purple
+  "#10b981", // emerald
+  "#f43f5e", // rose
+  "#eab308", // yellow
+  "#06b6d4", // cyan
+  "#ec4899", // pink
+  "#84cc16", // lime
+  "#6366f1", // indigo
+] as const;
+
+export function normalizeTagList(tags?: readonly string[] | null): string[] {
+  if (!tags || tags.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const t = raw.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
+
+export function resolveTagColor(
+  tagId: string,
+  tagDefs?: readonly TagDef[],
+): string {
+  const def = tagDefs?.find((d) => d.id === tagId);
+  if (def?.color?.trim()) return def.color.trim();
+  let hash = 2166136261;
+  for (let i = 0; i < tagId.length; i++) {
+    hash ^= tagId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return TAG_COLOR_PALETTE[Math.abs(hash) % TAG_COLOR_PALETTE.length]!;
+}
+
+export function resolveTagLabel(
+  tagId: string,
+  tagDefs?: readonly TagDef[],
+): string {
+  const def = tagDefs?.find((d) => d.id === tagId);
+  return def?.label?.trim() || tagId;
+}
+
 export interface Track {
   id: string;
   name: string;
   description?: string;
   color?: string;
+  tags?: string[];
   order: number;
   archived?: boolean;
 }
@@ -361,6 +417,7 @@ export interface StatusTreeDoc {
   version: number;
   project: ProjectMeta;
   settings?: StatusTreeSettings;
+  tag_defs?: TagDef[];
   tracks: Track[];
   nodes: ProgressNode[];
   conflicts?: ConflictRecord[];
@@ -523,11 +580,19 @@ const ContentBindingSchema = z.object({
   url: z.string().optional(),
 });
 
+const TagDefSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().optional(),
+  color: z.string().optional(),
+  description: z.string().optional(),
+});
+
 const TrackSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
   color: z.string().optional(),
+  tags: z.array(z.string()).optional(),
   order: z.number().int().default(0),
   archived: z.boolean().optional(),
 });
@@ -657,6 +722,7 @@ const RawStatusTreeDocSchema = z.object({
   version: z.number().int().default(1),
   project: ProjectMetaSchema,
   settings: StatusTreeSettingsSchema.optional(),
+  tag_defs: z.array(TagDefSchema).optional(),
   tracks: z.array(TrackSchema).default([]),
   nodes: z.array(RawNodeSchema).default([]),
   conflicts: z.array(ConflictRecordSchema).optional(),
@@ -667,8 +733,10 @@ export function parseStatusTreeDoc(raw: unknown): StatusTreeDoc {
   const parsed = RawStatusTreeDocSchema.parse(raw);
   const nodes: ProgressNode[] = parsed.nodes.map((n, index) => {
     const dependsOn = parseDepExprInput(n.depends_on, `nodes[${n.id}].depends_on`);
+    const tags = normalizeTagList(n.tags);
     return {
       ...n,
+      tags: tags.length > 0 ? tags : undefined,
       order: n.order ?? index,
       depends_on: dependsOn,
     };
@@ -678,10 +746,15 @@ export function parseStatusTreeDoc(raw: unknown): StatusTreeDoc {
     version: parsed.version,
     project: parsed.project,
     settings: parsed.settings,
-    tracks: parsed.tracks.map((t, idx) => ({
-      ...t,
-      order: t.order ?? idx,
-    })),
+    tag_defs: parsed.tag_defs && parsed.tag_defs.length > 0 ? parsed.tag_defs : undefined,
+    tracks: parsed.tracks.map((t, idx) => {
+      const tags = normalizeTagList(t.tags);
+      return {
+        ...t,
+        tags: tags.length > 0 ? tags : undefined,
+        order: t.order ?? idx,
+      };
+    }),
     nodes,
     conflicts: parsed.conflicts?.filter((c) => c.status === "open"),
     revision: parsed.revision,
@@ -728,12 +801,21 @@ export function serializeStatusTreeDoc(doc: StatusTreeDoc): Record<string, unkno
       updated_at: doc.project.updated_at,
     }),
     settings: cleanSettings && Object.keys(cleanSettings).length > 0 ? cleanSettings : undefined,
+    tag_defs: doc.tag_defs?.map((td) =>
+      cleanObject({
+        id: td.id,
+        label: td.label,
+        color: td.color,
+        description: td.description,
+      }),
+    ),
     tracks: doc.tracks.map((t) =>
       cleanObject({
         id: t.id,
         name: t.name,
         description: t.description,
         color: t.color,
+        tags: t.tags,
         order: t.order,
         archived: t.archived ? true : undefined,
       }),
