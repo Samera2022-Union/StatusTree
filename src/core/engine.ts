@@ -119,6 +119,7 @@ export interface TreeStats {
   counts: Record<DerivedState, number>;
   completionRatio: number;
   activeFocusIds: string[];
+  baselineIds: string[];
   inProgressIds: string[];
   suspendedIds: string[];
   waitingReviewIds: string[];
@@ -158,6 +159,7 @@ function emptyCounts(): Record<DerivedState, number> {
   return {
     completed: 0,
     ended: 0,
+    baseline: 0,
     in_progress: 0,
     suspended: 0,
     waiting_review: 0,
@@ -584,6 +586,8 @@ export function evaluateTree(
       derived = "deferred";
     } else if (hasInvalid) {
       derived = "invalid";
+    } else if (node.status === "baseline") {
+      derived = "baseline";
     } else if (node.status === "in_progress") {
       derived = "in_progress";
     } else if (node.status === "suspended") {
@@ -654,6 +658,7 @@ export function evaluateTree(
   const nodesById: Record<string, NodeEvalView> = {};
   const counts = emptyCounts();
   const activeFocusIds: string[] = [];
+  const baselineIds: string[] = [];
   const inProgressIds: string[] = [];
   const suspendedIds: string[] = [];
   const waitingReviewIds: string[] = [];
@@ -742,7 +747,9 @@ export function evaluateTree(
           }
         }
       } else if (
-        (node.status === "in_progress" || node.status === "waiting_review") &&
+        (node.status === "in_progress" ||
+          node.status === "baseline" ||
+          node.status === "waiting_review") &&
         !isNodePrereqSatisfied(node)
       ) {
         const unsat = leaves
@@ -800,6 +807,7 @@ export function evaluateTree(
     }
 
     if (node.active_focus) activeFocusIds.push(node.id);
+    if (derivedState === "baseline") baselineIds.push(node.id);
     if (derivedState === "in_progress") inProgressIds.push(node.id);
     if (derivedState === "suspended") suspendedIds.push(node.id);
     if (derivedState === "waiting_review") waitingReviewIds.push(node.id);
@@ -877,7 +885,8 @@ export function evaluateTree(
       const denom = Math.max(0, tNodes.length - tCounts.deferred);
       const doneCount = tCounts.completed + tCounts.ended;
       const completionRatio = denom > 0 ? doneCount / denom : 0;
-      const activeCount = tCounts.in_progress + tCounts.waiting_review + tCounts.ready;
+      const activeCount =
+        tCounts.in_progress + tCounts.baseline + tCounts.waiting_review + tCounts.ready;
       return {
         track,
         nodes: tNodes,
@@ -938,6 +947,7 @@ export function evaluateTree(
       counts,
       completionRatio,
       activeFocusIds,
+      baselineIds,
       inProgressIds,
       suspendedIds,
       waitingReviewIds,

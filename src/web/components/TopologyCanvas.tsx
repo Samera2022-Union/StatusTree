@@ -79,6 +79,7 @@ interface HoverTooltip {
 const STATE_BADGE: Record<DerivedState, string> = {
   completed: "✓ 已完成",
   ended: "🏁 已结题",
+  baseline: "⭐ 全局基线",
   in_progress: "● 进行中",
   suspended: "⏸ 已暂停",
   waiting_review: "⏳ 待确认",
@@ -102,6 +103,10 @@ function getPalette(dark: boolean) {
         endedBg: "#134e4a",
         endedBorder: "#2dd4bf",
         endedText: "#f0fdfa",
+        baselineBg: "#713f12",
+        baselineBorder: "#facc15",
+        baselineText: "#fef9c3",
+        baselineGlow: "#facc15",
         inProgressBg: "#075985",
         inProgressBorder: "#38bdf8",
         suspendedBg: "#3b1d5e",
@@ -144,6 +149,10 @@ function getPalette(dark: boolean) {
         endedBg: "#0d9488",
         endedBorder: "#0f766e",
         endedText: "#ffffff",
+        baselineBg: "#ca8a04",
+        baselineBorder: "#854d0e",
+        baselineText: "#ffffff",
+        baselineGlow: "#eab308",
         inProgressBg: "#0284c7",
         inProgressBorder: "#0369a1",
         suspendedBg: "#f3e8ff",
@@ -449,15 +458,17 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
       for (const n of graph.nodes) {
         const presetPos = swimlaneLayout?.positions[n.id];
         if (n.type === "node") {
-          const prefix = `${n.activeFocus ? "🎯 " : ""}${n.isSplicePoint ? "✂ " : ""}`;
+          const prefix = `${n.activeFocus ? "🎯 " : ""}${n.state === "baseline" ? "⭐ " : ""}${n.isSplicePoint ? "✂ " : ""}`;
           const baseBadge =
             n.state === "in_progress" && n.progress !== undefined
               ? `● 进行中 ${n.progress}%`
-              : n.state === "suspended" && n.progress !== undefined
-                ? `⏸ 已暂停 ${n.progress}%`
-                : n.state === "ready" && n.unlocksCount > 0
-                  ? `⚡ 可推进 · 解锁 ${n.unlocksCount}`
-                  : STATE_BADGE[n.state];
+              : n.state === "baseline" && n.progress !== undefined
+                ? `⭐ 全局基线 ${n.progress}%`
+                : n.state === "suspended" && n.progress !== undefined
+                  ? `⏸ 已暂停 ${n.progress}%`
+                  : n.state === "ready" && n.unlocksCount > 0
+                    ? `⚡ 可推进 · 解锁 ${n.unlocksCount}`
+                    : STATE_BADGE[n.state];
           const badge = n.isSplicePoint
             ? `${baseBadge} · 切分点 →${n.spliceDownstreamCount ?? 0}`
             : baseBadge;
@@ -640,6 +651,19 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
               "border-color": p.endedBorder,
               "border-width": 2.5,
               color: p.endedText,
+            } as never,
+          },
+          {
+            selector: "node[kind='node'][state='baseline'][external='no']",
+            style: {
+              "background-color": p.baselineBg,
+              "border-color": p.baselineBorder,
+              "border-width": 3.5,
+              color: p.baselineText,
+              "underlay-color": p.baselineGlow,
+              "underlay-padding": 7,
+              "underlay-opacity": 0.34,
+              "z-index": 24,
             } as never,
           },
           {
@@ -1618,6 +1642,9 @@ export const TopologyCanvas = React.forwardRef<TopologyCanvasHandle, TopologyCan
             )}
             {tooltip.state === "ended" && (
               <div className="text-teal-400 font-medium">🏁 该课题方向已安全结题</div>
+            )}
+            {tooltip.state === "baseline" && (
+              <div className="text-yellow-400 font-semibold">⭐ 已晋升为全局基线 / 全局目标工作</div>
             )}
             {tooltip.blockerSummary && (
               <div className="text-amber-400 font-medium">🔒 {tooltip.blockerSummary}</div>

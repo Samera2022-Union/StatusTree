@@ -85,6 +85,7 @@ type InspectorTab = "view" | "review" | "agent";
 const STATUS_OPTIONS: Array<{ value: NodeStatus; label: string; color: string }> = [
   { value: "planned", label: "计划", color: "border-indigo-500/50 text-indigo-400" },
   { value: "in_progress", label: "进行中", color: "border-sky-500/50 text-sky-400" },
+  { value: "baseline", label: "⭐ 全局基线", color: "border-yellow-400/70 text-yellow-300" },
   { value: "suspended", label: "已暂停", color: "border-purple-500/50 text-purple-400" },
   { value: "waiting_review", label: "待确认", color: "border-amber-500/50 text-amber-400" },
   { value: "completed", label: "已完成", color: "border-emerald-500/50 text-emerald-400" },
@@ -96,6 +97,7 @@ const STATUS_OPTIONS: Array<{ value: NodeStatus; label: string; color: string }>
 const DERIVED_PILL: Record<DerivedState, { label: string; cls: string }> = {
   completed: { label: "✓ 已完成", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/35" },
   ended: { label: "🏁 已结题", cls: "bg-teal-500/15 text-teal-400 border-teal-500/35" },
+  baseline: { label: "⭐ 全局基线", cls: "bg-yellow-500/20 text-yellow-300 border-yellow-400/60" },
   in_progress: { label: "● 进行中", cls: "bg-sky-500/15 text-sky-400 border-sky-500/35" },
   suspended: { label: "⏸ 已暂停", cls: "bg-purple-500/15 text-purple-400 border-purple-500/35" },
   waiting_review: { label: "⏳ 待确认", cls: "bg-amber-500/15 text-amber-400 border-amber-500/35" },
@@ -506,7 +508,9 @@ export function NodeInspector({
         markdown: markdownBody,
         markdown_file: markdownFile,
         progress:
-          nv.node.status === "in_progress" || nv.node.status === "suspended"
+          nv.node.status === "in_progress" ||
+          nv.node.status === "baseline" ||
+          nv.node.status === "suspended"
             ? progress
             : undefined,
       },
@@ -999,7 +1003,9 @@ export function NodeInspector({
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className={`px-2 py-0.5 rounded-full border font-medium ${pill.cls}`}>
             {pill.label}
-            {(nv.derivedState === "in_progress" || nv.derivedState === "suspended") &&
+            {(nv.derivedState === "in_progress" ||
+              nv.derivedState === "baseline" ||
+              nv.derivedState === "suspended") &&
             nv.node.progress !== undefined
               ? ` ${nv.node.progress}%`
               : ""}
@@ -1306,6 +1312,14 @@ export function NodeInspector({
                 <div className="p-2.5 rounded-lg bg-teal-500/10 border border-teal-500/35 text-teal-300 text-xs flex items-center gap-2">
                   <span>🏁</span>
                   <span>该课题方向所有下游节点均已安全结项（completed / stopped），无未完成新延伸。</span>
+                </div>
+              );
+            }
+            if (nv.derivedState === "baseline") {
+              return (
+                <div className="p-2.5 rounded-lg bg-yellow-500/15 border border-yellow-400/55 text-yellow-200 text-xs flex items-center gap-2">
+                  <span>⭐</span>
+                  <span>已晋升为全局基线 / 全局目标工作（独立状态，不自动视作完成）。</span>
                 </div>
               );
             }
@@ -1714,7 +1728,9 @@ export function NodeInspector({
                     );
                   })}
                 </div>
-                {(nv.node.status === "in_progress" || nv.node.status === "suspended") && (
+                {(nv.node.status === "in_progress" ||
+                  nv.node.status === "baseline" ||
+                  nv.node.status === "suspended") && (
                   <div className="flex items-center gap-3 pt-1">
                     <span className="text-[var(--muted)] shrink-0">进度 {progress}%</span>
                     <input
@@ -1727,7 +1743,11 @@ export function NodeInspector({
                       onMouseUp={() => void handlePatch({ progress })}
                       onTouchEnd={() => void handlePatch({ progress })}
                       className={`flex-1 ${
-                        nv.node.status === "suspended" ? "accent-purple-400" : "accent-sky-400"
+                        nv.node.status === "suspended"
+                          ? "accent-purple-400"
+                          : nv.node.status === "baseline"
+                            ? "accent-yellow-400"
+                            : "accent-sky-400"
                       }`}
                     />
                   </div>

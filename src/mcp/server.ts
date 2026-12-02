@@ -214,7 +214,7 @@ export async function startMcpServer(defaultTreePath?: string): Promise<void> {
         .enum(NODE_STATUSES)
         .optional()
         .describe(
-          "Node status: planned | in_progress | suspended (paused) | waiting_review | completed | ended (topic safely concluded on origin node) | stopped | deferred",
+          "Node status: planned | in_progress | baseline (promoted to global objective/baseline, independent non-completed state) | suspended (paused) | waiting_review | completed | ended (topic safely concluded on origin node) | stopped | deferred",
         ),
       progress: z.number().min(0).max(100).optional(),
       summary: z.string().optional(),

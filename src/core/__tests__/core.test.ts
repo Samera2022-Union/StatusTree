@@ -456,6 +456,73 @@ describe("DAG evaluation engine", () => {
     expect(svg).toContain("#f97316");
   });
 
+  it("supports baseline status as an independent non-completed global objective state", () => {
+    let doc = makeDoc([
+      { id: "init", track: "main", title: "Init", status: "completed" },
+      {
+        id: "new-baseline",
+        track: "main",
+        title: "SpatialJet Global Baseline",
+        status: "in_progress",
+        progress: 60,
+        active_focus: true,
+        depends_on: "init",
+      },
+      {
+        id: "downstream",
+        track: "main",
+        title: "Downstream Eval",
+        status: "planned",
+        depends_on: "new-baseline",
+      },
+      {
+        id: "downstream-settled",
+        track: "main",
+        title: "Downstream Settled",
+        status: "planned",
+        depends_on: { node: "new-baseline", accept: "settled" },
+      },
+    ]);
+
+    doc = updateNode(doc, "new-baseline", {
+      status: "baseline",
+      summary: "Promoted to global baseline",
+    }).doc;
+
+    const node = doc.nodes.find((n) => n.id === "new-baseline")!;
+    expect(node.status).toBe("baseline");
+    // Does NOT force progress=100 or clear active_focus
+    expect(node.progress).toBe(60);
+    expect(node.active_focus).toBe(true);
+
+    const ev = evaluateTree(doc);
+    expect(ev.nodesById["new-baseline"]!.derivedState).toBe("baseline");
+    expect(ev.stats.counts.baseline).toBe(1);
+    expect(ev.stats.baselineIds).toEqual(["new-baseline"]);
+    // Independent non-completed state: does NOT satisfy completed or settled dependencies
+    expect(ev.nodesById["downstream"]!.derivedState).toBe("blocked");
+    expect(ev.nodesById["downstream-settled"]!.derivedState).toBe("blocked");
+    // Does NOT count as completed in completionRatio (1 completed out of 4)
+    expect(ev.stats.completionRatio).toBeCloseTo(1 / 4);
+
+    // Briefing, Mermaid, and SVG highlight baseline prominently
+    const briefing = buildAgentBriefing(ev);
+    expect(briefing.progress.baseline).toBe(1);
+    expect(briefing.baselines.map((b) => b.id)).toEqual(["new-baseline"]);
+    const md = formatBriefingMarkdown(briefing, "standard");
+    expect(md).toContain("全局基线 **1**");
+
+    const mermaid = exportMermaid(ev);
+    expect(mermaid).toContain("classDef baseline");
+    expect(mermaid).toContain("class n_new_baseline baseline;");
+    expect(mermaid).toContain("⭐ SpatialJet Global Baseline (60%)");
+
+    const svg = exportSvg(ev, { groupBy: "track", dark: true });
+    expect(svg).toContain("全局基线 1");
+    expect(svg).toContain("⭐ 全局基线 60%");
+    expect(svg).toContain("#facc15");
+  });
+
   it("marks incomplete OR branch as obsolete when alternative succeeded", () => {
     const doc = makeDoc([
       { id: "opt1", track: "main", title: "Option 1", status: "planned" },

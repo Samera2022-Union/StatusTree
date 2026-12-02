@@ -7,6 +7,7 @@ import {
   PauseCircle,
   Zap,
   Layers,
+  Star,
   Tag,
   ChevronRight,
   GitBranch,
@@ -53,6 +54,7 @@ export function TrackSidebar({
     ...new Set([...stats.activeFocusIds, ...stats.inProgressIds]),
   ].map((id) => nodesById[id]!);
 
+  const baselineList = stats.baselineIds.map((id) => nodesById[id]!);
   const suspendedList = stats.suspendedIds.map((id) => nodesById[id]!);
   const reviewList = stats.waitingReviewIds.map((id) => nodesById[id]!);
   const stopList = stats.stoppedIds.map((id) => nodesById[id]!);
@@ -89,6 +91,11 @@ export function TrackSidebar({
                 className="bg-teal-500 transition-all"
                 style={{ width: `${(stats.counts.ended / stats.total) * 100}%` }}
                 title={`已结题: ${stats.counts.ended}`}
+              />
+              <div
+                className="bg-yellow-400 transition-all"
+                style={{ width: `${(stats.counts.baseline / stats.total) * 100}%` }}
+                title={`全局基线: ${stats.counts.baseline}`}
               />
               <div
                 className="bg-sky-500 transition-all"
@@ -312,6 +319,39 @@ export function TrackSidebar({
                 )}
               </div>
             )}
+          </section>
+        )}
+
+        {/* Promoted Global Baseline / Objective */}
+        {baselineList.length > 0 && (
+          <section className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-yellow-400 px-1">
+              <Star className="w-3.5 h-3.5 fill-yellow-400/30" />
+              <span>全局基线 / 目标 ({baselineList.length})</span>
+            </div>
+            {baselineList.map((nv) => (
+              <button
+                key={nv.node.id}
+                onClick={() => onJumpToNode(nv.node.id)}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs border transition-colors ${
+                  selectedNodeId === nv.node.id
+                    ? "bg-yellow-500/20 border-yellow-400/80 shadow-sm"
+                    : "bg-yellow-500/8 border-yellow-400/35 hover:border-yellow-400/70"
+                }`}
+              >
+                <div className="font-semibold text-yellow-200 flex items-center gap-1">
+                  <span className="truncate flex-1">⭐ {nv.node.title}</span>
+                  {nv.node.progress !== undefined && (
+                    <span className="text-[10px] font-mono text-yellow-300 shrink-0">
+                      {nv.node.progress}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-[var(--muted)] truncate mt-0.5">
+                  {nv.node.summary ?? nv.node.next_action ?? nv.node.track}
+                </div>
+              </button>
+            ))}
           </section>
         )}
 

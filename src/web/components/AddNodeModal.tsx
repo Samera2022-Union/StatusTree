@@ -173,6 +173,7 @@ export function AddNodeModal({
               >
                 <option value="planned">计划 (planned)</option>
                 <option value="in_progress">进行中</option>
+                <option value="baseline">⭐ 全局基线 (baseline)</option>
                 <option value="suspended">已暂停 (suspended)</option>
                 <option value="waiting_review">待确认</option>
                 <option value="completed">已完成</option>

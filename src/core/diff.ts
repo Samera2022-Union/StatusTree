@@ -61,6 +61,7 @@ export interface ExtractedHtmlPayload {
 const STATE_ZH: Record<DerivedState, string> = {
   completed: "已完成",
   ended: "已结题",
+  baseline: "全局基线",
   in_progress: "进行中",
   suspended: "已暂停",
   waiting_review: "待确认",
@@ -89,7 +90,10 @@ function truncateText(val: string, maxLen = 72): string {
 
 function formatStateWithProgress(state: DerivedState, progress?: number): string {
   const label = STATE_ZH[state] ?? state;
-  if ((state === "in_progress" || state === "suspended") && progress !== undefined) {
+  if (
+    (state === "in_progress" || state === "baseline" || state === "suspended") &&
+    progress !== undefined
+  ) {
     return `${label} ${progress}%`;
   }
   return label;

@@ -56,6 +56,7 @@ export interface AgentBriefing {
   progress: {
     completed: number;
     ended: number;
+    baseline: number;
     total: number;
     completionPercent: number;
     inProgress: number;
@@ -75,6 +76,7 @@ export interface AgentBriefing {
     activeCount: number;
   }>;
   activeFocus: BriefNodeSummary[];
+  baselines: BriefNodeSummary[];
   humanDecisions: BriefNodeSummary[];
   stopPoints: BriefNodeSummary[];
   suspended: BriefNodeSummary[];
@@ -103,6 +105,7 @@ export interface AgentBriefing {
 const STATE_EMOJI: Record<DerivedState, string> = {
   completed: "✅",
   ended: "🏁",
+  baseline: "⭐",
   in_progress: "🔄",
   suspended: "⏸️",
   waiting_review: "⏳",
@@ -116,6 +119,7 @@ const STATE_EMOJI: Record<DerivedState, string> = {
 const STATE_ZH: Record<DerivedState, string> = {
   completed: "已完成",
   ended: "已结题",
+  baseline: "全局基线",
   in_progress: "进行中",
   suspended: "已暂停",
   waiting_review: "待确认",
@@ -230,10 +234,15 @@ export function buildAgentBriefing(
     })
     .map(toBriefNode);
 
+  const baselines = nodeViews
+    .filter((nv) => nv.derivedState === "baseline")
+    .map(toBriefNode);
+
   const parallelActive = nodeViews
     .filter(
       (nv) =>
         nv.derivedState === "in_progress" ||
+        nv.derivedState === "baseline" ||
         nv.derivedState === "waiting_review" ||
         nv.node.active_focus,
     )
@@ -345,6 +354,7 @@ export function buildAgentBriefing(
     progress: {
       completed: evaluated.stats.counts.completed,
       ended: evaluated.stats.counts.ended,
+      baseline: evaluated.stats.counts.baseline,
       total: evaluated.stats.total,
       completionPercent: Math.round(evaluated.stats.completionRatio * 100),
       inProgress: evaluated.stats.counts.in_progress,
@@ -364,6 +374,7 @@ export function buildAgentBriefing(
       activeCount: tv.activeCount,
     })),
     activeFocus,
+    baselines,
     humanDecisions,
     stopPoints,
     suspended,
@@ -386,7 +397,7 @@ export function formatBriefingMarkdown(
 
   lines.push(`# StatusTree Context Briefing — ${briefing.project.name}`);
   lines.push(
-    `> 总进度 **${p.completed + p.ended}/${p.total} (${p.completionPercent}%)** | 已结题 **${p.ended}** | 进行中 **${p.inProgress}** | 已暂停 **${p.suspended}** | 待确认 **${p.waitingReview}** | 可推进 **${p.ready}** | 阻塞 **${p.blocked}** | 停点 **${p.stopped}** | rev \`#${briefing.project.revision}\``,
+    `> 总进度 **${p.completed + p.ended}/${p.total} (${p.completionPercent}%)** | 全局基线 **${p.baseline}** | 已结题 **${p.ended}** | 进行中 **${p.inProgress}** | 已暂停 **${p.suspended}** | 待确认 **${p.waitingReview}** | 可推进 **${p.ready}** | 阻塞 **${p.blocked}** | 停点 **${p.stopped}** | rev \`#${briefing.project.revision}\``,
   );
   if (briefing.project.rootDir) {
     lines.push(`> 项目根目录: \`${briefing.project.rootDir}\``);
@@ -604,7 +615,7 @@ export function formatBriefingMarkdown(
     "- 开始某节点前：`st focus <id>` 并标记 `st set <id> --status in_progress`",
   );
   lines.push(
-    "- 完成实验/代码、课题结题、暂停任务或触发停点时：立即回写 `st set <id> --status completed|ended|suspended|stopped|waiting_review --summary \"...\" --metric k=v --artifact path`（或调用 MCP `update_node`）",
+    "- 完成实验/代码、晋升全局基线、课题结题、暂停任务或触发停点时：立即回写 `st set <id> --status completed|baseline|ended|suspended|stopped|waiting_review --summary \"...\" --metric k=v --artifact path`（或调用 MCP `update_node`）",
   );
 
   return lines.join("\n");

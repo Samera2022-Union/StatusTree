@@ -81,6 +81,12 @@ interface StatusLaneSpec {
 
 const STATUS_LANES: StatusLaneSpec[] = [
   {
+    id: "baseline",
+    label: "⭐ 全局基线 / 目标",
+    color: "#facc15",
+    match: (s) => s === "baseline",
+  },
+  {
     id: "focus-active",
     label: "进行中 & 当前焦点",
     color: "#38bdf8",

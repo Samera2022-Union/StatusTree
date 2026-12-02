@@ -48,6 +48,12 @@ st set <node-id> \
   --metric MAE=0.0433 --metric latency=1.03x \
   --artifact path/to/report.md --artifact path/to/figure.png
 
+# Promoted to global objective / new baseline work (independent non-completed state, highlighted in gold)
+st set <node-id> \
+  --status baseline \
+  --progress 40 \
+  --summary "Promoted as new global baseline for subsequent experiments"
+
 # Concluded an entire research direction safely (applied on the topic's origin node;
 # engine verifies all downstream/spawned nodes are completed, stopped, or ended)
 st set <origin-node-id> \

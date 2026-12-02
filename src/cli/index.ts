@@ -422,7 +422,7 @@ program
   .option("--title <title>", "Update node title")
   .option("--track <trackId>", "Move node to another track")
   .option("--kind <kind>", "milestone | experiment | task | decision | idea")
-  .option("--status <status>", "planned | in_progress | suspended | waiting_review | completed | ended | stopped | deferred")
+  .option("--status <status>", "planned | in_progress | baseline | suspended | waiting_review | completed | ended | stopped | deferred")
   .option("--progress <n>", "Progress percentage (0-100)")
   .option("--priority <p>", "critical | high | normal | low")
   .option("--owner <owner>", "Owner name")
@@ -540,7 +540,7 @@ program
   .requiredOption("--title <title>", "Node title")
   .requiredOption("--track <trackId>", "Track ID")
   .option("--kind <kind>", "milestone | experiment | task | decision | idea", "task")
-  .option("--status <status>", "planned | in_progress | suspended | waiting_review | completed | ended | stopped | deferred", "planned")
+  .option("--status <status>", "planned | in_progress | baseline | suspended | waiting_review | completed | ended | stopped | deferred", "planned")
   .option("--priority <p>", "critical | high | normal | low")
   .option("--owner <owner>", "Owner")
   .option("--summary <text>", "Summary")
@@ -1027,7 +1027,7 @@ program
         console.log(`👁  StatusTree Watch — ${initial.evaluated.doc.project.name}`);
         console.log(`   目标文件: ${targetPath} [${sourceLabel}]`);
         console.log(
-          `   当前进度: ${st.counts.completed + st.counts.ended}/${st.total} (${pct}%) · 已结题 ${st.counts.ended} · 进行中 ${st.counts.in_progress} · 已暂停 ${st.counts.suspended} · 待确认 ${st.counts.waiting_review} · 停点 ${st.counts.stopped}`,
+          `   当前进度: ${st.counts.completed + st.counts.ended}/${st.total} (${pct}%) · 全局基线 ${st.counts.baseline} · 已结题 ${st.counts.ended} · 进行中 ${st.counts.in_progress} · 已暂停 ${st.counts.suspended} · 待确认 ${st.counts.waiting_review} · 停点 ${st.counts.stopped}`,
         );
         console.log(`   桌面通知: ${opts.notify ? "已开启" : "已关闭"}`);
         if (webUrl) {
